@@ -912,4 +912,196 @@ document.addEventListener('change',async event=>{
 })();
 </script>
 <script src="meat-ledger.js?v=20261127-3"></script>
+<script>
+'use strict';
+(() => {
+  const admin = () => profile?.role === 'admin' && !!session?.user?.id;
+  const norm = value => String(value ?? '').normalize('NFKC').toLowerCase()
+    .replace(/[\u064B-\u065F\u0670ـ]/g, '').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي')
+    .replace(/[٠-٩۰-۹]/g,n=>String(n.charCodeAt(0)-(n <= '٩' ? 0x660 : 0x6f0)))
+    .replace(/[,٬](?=\d)/g,'').trim();
+  const matches = (query, fields) => {
+    const haystack = norm(fields.join(' '));
+    return norm(query).split(/\s+/).every(word => haystack.includes(word));
+  };
+  let expenseQuery='', dailyQuery='', creditQuery='', creditDay='', creditOpen=false, badgeTimer=0, owner=null;
+  const safeText = value => esc(String(value ?? ''));
+  function displayDate(value) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? datefmt(value) : 'غير محدد';
+  }
+  function timeOf(value) {
+    const ms = typeof value === 'number' ? value : Date.parse(value || '');
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+  const iraqDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'});
+  function baghdadDay(ms) {
+    if(!ms) return '';
+    const p = iraqDate.formatToParts(new Date(ms));
+    return ['year','month','day'].map(key=>p.find(x=>x.type===key).value).join('-');
+  }
+  function records(parties) {
+    const rows = [];
+    for(const party of parties || []) {
+      if(party.type!=='debt'||party.accountClass==='customer') continue;
+      for(const x of party.movements || []) {
+        const amount = Number(x.amount);
+        if(x.kind !== 'add' || !Number.isSafeInteger(amount) || amount < 1) continue;
+        const detail = String(x.note || '').trim();
+        const isReceipt = x.paymentKind === 'credit' || detail.startsWith('شراء آجل: ');
+        const item = isReceipt ? detail.replace(/^شراء آجل:\s*/, '').split(' — ')[0] : detail;
+        rows.push({id:'account:'+(x.id || party.id+':'+rows.length), date:x.date, stamp:timeOf(x.createdAt || x.created),
+          kind:isReceipt?'شراء آجل من مكتب':x.category==='sale'?'بيع آجل لزبون':'دين / مواد على حساب',
+          party:party.name, item:item || 'بدون بيان',
+          detail:isReceipt&&detail.includes(' — ')?detail.replace(/^.*? — /,''):'' , who:x.actorName || '', amount});
+      }
+    }
+    return [...new Map(rows.map(row=>[row.id,row])).values()]
+      .sort((a,b)=>String(b.date || '').localeCompare(String(a.date || '')) || b.stamp-a.stamp || b.id.localeCompare(a.id));
+  }
+  const searchExpense = row => matches(expenseQuery,[row.category,row.note,row.actorName,row.method,row.amount,datefmt(row.date)]);
+  function drawExpenseRows() {
+    const root=document.getElementById('awtarExpenseSearchRows');
+    if(!root)return;
+    const all=monthRows(db,filterMonth).filter(e=>e.type==='expense'&&!e.accountTransfer)
+      .sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
+    const found=all.filter(searchExpense);
+    root.innerHTML=norm(expenseQuery)&&!found.length?'<p class="muted">ماكو مصروف يطابق البحث.</p>':dailyLedgerTable(found);
+    if(monthLocked(filterMonth))root.querySelectorAll('button.danger').forEach(b=>b.disabled=true);
+    if(norm(expenseQuery)) root.querySelectorAll('details').forEach(group=>{
+      if(group.querySelector('tbody .danger'))group.open=true;
+      else group.hidden=true;
+    });
+    root.parentElement.querySelector('[data-expense-result]').textContent=norm(expenseQuery)?
+      found.length+' نتيجة · مجموع النتائج: '+fmt(sum(found)):'';
+  }
+  const priorLedger=ledger;
+  ledger=function(type) {
+    if(type!=='expense'||!admin())return priorLedger.apply(this,arguments);
+    const base=priorLedger.apply(this,arguments);
+    const page=document.createElement('template');page.innerHTML=base;
+    const section=[...page.content.querySelectorAll('section')].find(s=>s.querySelector('h2')?.textContent==='سجل المصروفات');
+    if(!section)return base;
+    const heading=section.querySelector('.topline')||section.querySelector('h2');
+    while(heading.nextSibling) heading.nextSibling.remove();
+    heading.insertAdjacentHTML('afterend','<label for="awtarExpenseSearch">بحث بالمصروفات</label><input id="awtarExpenseSearch" type="search" placeholder="المادة، الملاحظات أو المبلغ" value="'+esc(expenseQuery)+'"><p class="muted" data-expense-result aria-live="polite"></p><div id="awtarExpenseSearchRows"></div>');
+    return page.innerHTML;
+  };
+  const previousParties=parties;
+  parties=function(type) {
+    if(type!=='debt'||!admin())return previousParties.apply(this,arguments);
+    if(creditOpen)return creditPage();
+    return '<section class="panel" data-credit-widget="alert"><div class="actions"><button type="button" data-credit-open>حركات الدين</button><button type="button" class="light" data-credit-refresh>تحديث التنبيه</button></div><p class="muted" data-credit-alert aria-live="polite">جارٍ التحقق من حركات الدين…</p></section>'+previousParties.apply(this,arguments);
+  };
+  let lastDaily=null;
+  const sharedRowsBefore=sharedRows;
+  sharedRows=function(data,openDays) {
+    lastDaily={data,openDays,uid:session?.user?.id};
+    if(!norm(dailyQuery))return sharedRowsBefore.apply(this,arguments);
+    const filtered=data.entries.filter(x=>matches(dailyQuery,[x.category,x.note,x.actorName,x.amount,datefmt(x.date)]));
+    if(!filtered.length)return '<p class="muted">ماكو صرف يومي يطابق البحث.</p>';
+    return sharedRowsBefore.call(this,{...data,entries:filtered},new Map(filtered.map(x=>[x.date,true])));
+  };
+  const previousDaily=sharedDaily;
+  function resetForUser() {
+    const uid=session?.user?.id || null;
+    if(uid!==owner){expenseQuery=dailyQuery=creditQuery='';creditDay='';creditOpen=false;lastDaily=null;owner=uid;}
+  }
+  const logoutBefore=logout;
+  logout=function() { const result=logoutBefore.apply(this,arguments);resetForUser();return result; };
+  sharedDaily=async function() {
+    resetForUser();
+    await previousDaily.apply(this,arguments);
+    const rows=document.getElementById('fundRows');
+    if(!rows||document.getElementById('awtarDailySearch')||!profile)return;
+    rows.insertAdjacentHTML('beforebegin','<label for="awtarDailySearch">بحث بالصرفيات اليومية</label><input id="awtarDailySearch" type="search" placeholder="المادة، التفاصيل أو المبلغ" value="'+esc(dailyQuery)+'">');
+  };
+  function creditPage() {
+    return '<section class="panel" data-credit-widget="page"><div class="actions"><button type="button" class="light" data-credit-close>رجوع للديون</button><button type="button" data-credit-refresh>تحديث السجل</button></div>'+
+      '<h2 style="margin-top:14px">حركات الدين</h2><p class="muted">الاسم هو الحساب اللي تسجّل عليه الدين. هذا عرض للحركات المسجّلة بالديون، مو رصيد متبقّي ولا صرف نقدي. بجانب تاريخ الحركة يظهر تاريخ التسجيل إذا يختلف.</p>'+
+      '<label for="awtarCreditDate">اليوم</label><input id="awtarCreditDate" type="date" value="'+esc(creditDay)+'">'+
+      '<label for="awtarCreditSearch" style="margin-top:10px">بحث بالدين</label><input id="awtarCreditSearch" type="search" placeholder="الاسم، المادة أو المبلغ" value="'+esc(creditQuery)+'">'+
+      '<p class="muted" data-credit-alert aria-live="polite">جارٍ تحميل سجل الدين…</p><div data-credit-list></div></section>';
+  }
+  function list(node) {
+    const root=node.querySelector('[data-credit-list]');
+    if(!root||!node.creditRows)return;
+    const found=node.creditRows.filter(r=>matches(creditQuery,[r.party,r.item,r.detail,r.who,r.amount,r.kind]));
+    root.innerHTML=found.map(r=>'<article style="padding:12px 0;border-bottom:1px solid #e4ecea;overflow-wrap:anywhere">'+
+      '<div class="topline"><strong>'+safeText(r.party||'بدون اسم')+'</strong> <strong><bdi>'+fmt(r.amount)+'</bdi></strong></div>'+
+      '<p style="margin:5px 0">'+safeText(r.item)+(r.detail&&r.detail!==r.item?' · '+safeText(r.detail):'')+'</p>'+
+      '<small class="muted">'+safeText(r.kind)+' · '+displayDate(r.date)+(baghdadDay(r.stamp)&&baghdadDay(r.stamp)!==r.date?' · دخلت بتاريخ '+displayDate(baghdadDay(r.stamp)):'')+(r.who?' · سجّلها: '+safeText(r.who):'')+'</small></article>').join('')||
+      '<p class="muted">'+(norm(creditQuery)?'ماكو نتيجة تطابق البحث.':'ماكو حركات دين ظاهرة بهذا اليوم.')+'</p>';
+  }
+  async function loadCredit(node) {
+    if(!node?.isConnected||!admin()||node.creditLoading)return;
+    const uid=session.user.id, page=node.dataset.creditWidget==='page', day=today(), chosen=page?creditDay:day;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(chosen))return;
+    const notice=node.querySelector('[data-credit-alert]');
+    node.creditLoading=true;
+    try {
+      const result=await api('/rest/v1/awtar_state?id=eq.1&select=parties:data->parties');
+      if(!node.isConnected||!admin()||session.user.id!==uid)return;
+      if(!Array.isArray(result?.[0]?.parties))throw Error('تعذر تحميل الحسابات');
+      const recent=records(result[0].parties).filter(r=>r.date===chosen||baghdadDay(r.stamp)===chosen)
+        .sort((a,b)=>b.stamp-a.stamp);
+      if(page){
+        node.creditRows=recent;
+        notice.textContent='عدد الحركات: '+recent.length+'.';
+        list(node);
+      }else{
+        const last=recent[0];
+        node.querySelector('[data-credit-open]').textContent='حركات الدين'+(recent.length?' · '+recent.length:'');
+        notice.textContent=last?'🔔 آخر حركة ظهرت اليوم: '+(last.party||'حساب غير محدد')+' · '+last.item+' · '+fmt(last.amount)+' · '+displayDate(last.date):
+          'ماكو حركات دين ظاهرة لليوم.';
+      }
+    }catch(_){
+      if(node.isConnected&&admin()&&session.user.id===uid)notice.textContent='تعذّر تحديث حركات الدين. جرّب تحديث السجل.';
+    }finally{node.creditLoading=false;}
+  }
+  function watch() {
+    clearInterval(badgeTimer);
+    const node=document.querySelector('[data-credit-widget]');
+    if(!node||!admin())return;
+    loadCredit(node);
+    badgeTimer=setInterval(()=>{
+      if(!node.isConnected||!admin()){clearInterval(badgeTimer);return;}
+      if(!document.hidden)loadCredit(node);
+    },30000);
+  }
+  const renderBefore=render;
+  render=function() {
+    resetForUser();
+    renderBefore.apply(this,arguments);
+    if(admin()&&tab==='expense')drawExpenseRows();
+    if(admin()&&tab==='debts')watch();
+    else clearInterval(badgeTimer);
+  };
+  const goBefore=go;
+  go=function(t){creditOpen=false;return goBefore.apply(this,arguments);};
+  app.addEventListener('input',e=>{
+    if(e.target.id==='awtarExpenseSearch'){expenseQuery=e.target.value;drawExpenseRows();}
+    if(e.target.id==='awtarDailySearch'){
+      dailyQuery=e.target.value;
+      const root=document.getElementById('fundRows');
+      if(root&&lastDaily&&lastDaily.uid===session?.user?.id)root.innerHTML=sharedRows(lastDaily.data,lastDaily.openDays);
+    }
+    if(e.target.id==='awtarCreditSearch'){creditQuery=e.target.value;list(e.target.closest('[data-credit-widget]'));}
+  });
+  app.addEventListener('change',e=>{
+    if(admin()&&e.target.id==='awtarCreditDate'&&/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)){
+      creditDay=e.target.value;render();
+    }
+  });
+  app.addEventListener('click',e=>{
+    if(!admin())return;
+    const btn=e.target.closest('[data-credit-open],[data-credit-close],[data-credit-refresh]');
+    if(!btn)return;
+    if(btn.hasAttribute('data-credit-open')){
+      creditDay=today();creditQuery='';creditOpen=true;render();app.scrollIntoView({block:'start'});
+    }else if(btn.hasAttribute('data-credit-close')){
+      creditOpen=false;go('debts');
+    }else loadCredit(btn.closest('[data-credit-widget]'));
+  });
+})();
+</script>
 </body></html>
