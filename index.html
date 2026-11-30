@@ -731,6 +731,12 @@ window.shareDebtImage=async function(pid,download=false,phone=''){
 window.accountShare=pid=>{const p=db.parties.find(p=>p.id===pid);if(!p)return;const phone=whatsappPhone(p.phone);if(!phone)return alert('أضف رقم هاتف صحيحاً أولاً');const rows=accountRows(p),text=['مطعم وكافيه أوتار','كشف حساب: '+p.name,accountMonth?'الشهر: '+accountMonth:'كل الفترات',...rows.map(m=>`${datefmt(m.date)} | ${label[m.category]||(m.kind==='add'?'إضافة':'تسديد')} | ${fmt(m.amount)} | ${m.note||''}`),(balance(p)>=0?'المتبقي عليه: ':'المتبقي إله: ')+fmt(Math.abs(balance(p)))].join('\n');window.open('https://wa.me/'+phone.replace(/^\+/,'')+'?text='+encodeURIComponent(text),'_blank','noopener');};
 
 // Receive paid salary operations only from the explicitly opened payroll window.
+const payrollExpenseReceiptPrefix='awtar-payroll-expense-receipt-v1:';
+function rememberPayrollExpense(entry){
+ try{
+  localStorage.setItem(payrollExpenseReceiptPrefix+entry.payrollSourceId,JSON.stringify([entry.date,entry.amount]));
+ }catch{}
+}
 let payrollImportBusy=false,payrollImportReceived=false;
 if(new URLSearchParams(location.search).get('payroll_transfer')==='1'&&window.opener){
  const timer=setInterval(()=>{if(payrollImportReceived||window.opener.closed){clearInterval(timer);return;}window.opener.postMessage({type:'awtar-payroll-ready-v1'},location.origin);},1200);
@@ -747,11 +753,13 @@ window.addEventListener('message',async event=>{
  await refreshAdmin();
  const next=structuredClone(db),fresh=[];
  for(const r of rows){const key='awtar-staff:'+r.id,previous=next.entries.find(e=>e.payrollSourceId===key);
- if(previous){if(previous.amount!==r.amount||previous.date!==r.date)throw Error('تم تعديل راتب مرحّل سابقاً. صحّح المصروف السابق قبل إعادة الترحيل');continue;}
+ if(previous){if(previous.amount!==r.amount||previous.date!==r.date)throw Error('تم تعديل راتب مرحّل سابقاً. صحّح المصروف السابق قبل إعادة الترحيل');rememberPayrollExpense(previous);continue;}
  fresh.push(r);next.entries.push({id:id(),created:Date.now(),date:r.date,type:'expense',amount:r.amount,method:'نقدي',category:r.kind==='advance'?'سلف العاملين':'رواتب',note:(r.kind==='advance'?(r.group==='delivery'?'سلفة دلفري: ':'سلفة عامل: '):(r.group==='delivery'?'راتب دلفري: ':'راتب عامل: '))+r.name,payrollSourceId:key});}
  if(!fresh.length){payrollImportReceived=true;alert('هذه الرواتب مرحّلة سابقاً؛ لم يُضف مصروف مكرر');return;}
  if(!confirm('ترحيل '+fresh.length+' عملية صرف رواتب وسلف بمجموع '+fmt(fresh.reduce((n,r)=>n+r.amount,0))+' إلى المصروفات النقدية؟\nتأكد أن هذه المبالغ لم تُسجّل يدوياً سابقاً.')){payrollImportReceived=true;return;}
- await commitAccounts(next);payrollImportReceived=true;go('expense');alert('تم ترحيل الرواتب والسلف إلى المصروفات. إعادة الضغط لا تكررها.');
+ await commitAccounts(next);
+ for(const r of fresh)rememberPayrollExpense({payrollSourceId:'awtar-staff:'+r.id,date:r.date,amount:r.amount});
+ payrollImportReceived=true;go('expense');alert('تم ترحيل الرواتب والسلف إلى المصروفات. إعادة الضغط لا تكررها.');
  }catch(error){payrollImportReceived=true;alert('لم يُؤكد الترحيل: '+error.message+' . أعد الترحيل من الرواتب للتحقق بدون تكرار.');}finally{payrollImportBusy=false;}
 });
 const payrollRemoveEntry=removeEntry;
@@ -769,6 +777,7 @@ removeEntry=async function(key){
   const next=structuredClone(db);
   next.entries=next.entries.filter(e=>e.id!==key);
   await commitAccounts(next);
+  try{localStorage.removeItem(payrollExpenseReceiptPrefix+current.payrollSourceId);}catch{}
   alert('تم حذف المصروف المرحّل وتصحيح الرصيد');
  }catch(error){alert(error.message);}
 };
