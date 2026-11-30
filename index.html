@@ -393,11 +393,27 @@ if(profile?.role==='admin')render();
     dialog.showModal();
     const area = dialog.querySelector('[data-photo]');
     try {
+      let appendedPhoto=false;
+      if(profile?.role==='admin' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(entry.id||'')){
+        const photo=await api('/rest/v1/rpc/awtar_cash_receipt_photo',{p_entry_id:entry.id}).catch(()=>null);
+        if(!dialog.isConnected)return;
+        if(photo?.jpeg && /^[A-Za-z0-9+/]+={0,2}$/.test(photo.jpeg)){
+          const section=document.createElement('section');
+          const title=document.createElement('h3');
+          title.textContent='صورة وصل مرفقة لاحقاً';
+          const image=new Image();
+          image.alt=title.textContent;image.src='data:image/jpeg;base64,'+photo.jpeg;
+          image.style.cssText='display:block;max-width:100%;height:auto;margin:12px auto';
+          section.append(title,image);
+          area.before(section);
+          appendedPhoto=true;
+        }
+      }
       const receiptId = entry.receiptId || entry.id;
       const rows = receiptId ? await api('/rest/v1/awtar_daily_receipts?select=object_path,mime_type&payment_kind=eq.cash&id=eq.' + encodeURIComponent(receiptId) + '&limit=1') : [];
       if (!dialog.isConnected) return;
       const row = rows[0];
-      if (!row?.object_path) { area.textContent = 'ماكو صورة وصل مرفقة بهذه العملية. تفاصيل الصرف: ' + (entry.category || '') + ' — ' + (entry.note || ''); return; }
+      if (!row?.object_path) { area.textContent = appendedPhoto?'':'ماكو صورة وصل مرفقة بهذه العملية. تفاصيل الصرف: ' + (entry.category || '') + ' — ' + (entry.note || ''); return; }
       const result = await storage('object/sign/' + bucket + '/' + row.object_path, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresIn:300})});
       if (!result.signedURL?.startsWith('/object/sign/')) throw Error('تعذر الحصول على رابط الصورة');
       if (!dialog.isConnected) return;
@@ -1101,6 +1117,143 @@ document.addEventListener('change',async event=>{
     }else if(btn.hasAttribute('data-credit-close')){
       creditOpen=false;go('debts');
     }else loadCredit(btn.closest('[data-credit-widget]'));
+  });
+})();
+</script>
+<script id="awtar-daily-receipt-photo">
+(() => {
+  'use strict';
+  const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+  const isAdmin=()=>profile?.role==='admin'&&!!session?.user?.id;
+  const readPhoto='/rest/v1/rpc/awtar_cash_receipt_photo';
+  const savePhoto='/rest/v1/rpc/awtar_cash_save_receipt_photo';
+  function addPhotoActions(html) {
+    if(!isAdmin())return html;
+    const box=document.createElement('div');
+    box.innerHTML=html;
+    box.querySelectorAll('[data-expense-receipt]').forEach(button=>{
+      let entry;
+      try{entry=JSON.parse(button.dataset.expenseReceipt);}catch(_){return;}
+      if(!uuid.test(entry?.id||''))return;
+      const cell=button.parentElement;
+      if(cell.querySelector('[data-cash-receipt-photo]'))return;
+      const action=document.createElement('button');
+      action.type='button';
+      action.className='no-print';
+      action.textContent='تعديل الوصل';
+      action.dataset.cashReceiptPhoto=entry.id;
+      action.style.cssText='display:block;min-height:44px;margin-top:6px';
+      cell.append(action);
+    });
+    return box.innerHTML;
+  }
+  const renderReport=reportDailyHTML;
+  reportDailyHTML=function(report,showReceipts){
+    const html=renderReport.apply(this,arguments);
+    return showReceipts?addPhotoActions(html):html;
+  };
+  const renderLedger=sharedRows;
+  sharedRows=function(){
+    return addPhotoActions(renderLedger.apply(this,arguments));
+  };
+  async function smallJpeg(file){
+    if(!file||file.size>12*1024*1024||!file.type.startsWith('image/'))throw Error('اختر صورة بحجم 12 ميغابايت أو أقل.');
+    const url=URL.createObjectURL(file);
+    try{
+      const img=new Image();
+      await new Promise((resolve,reject)=>{
+        img.onload=resolve;
+        img.onerror=()=>reject(Error('تعذّر فتح الصورة. جرّب JPG أو لقطة شاشة.'));
+        img.src=url;
+      });
+      const c=document.createElement('canvas');
+      const z=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+      c.width=Math.max(1,Math.round(img.naturalWidth*z));
+      c.height=Math.max(1,Math.round(img.naturalHeight*z));
+      const ctx=c.getContext('2d');
+      if(!ctx)throw Error('تعذّر تجهيز الصورة.');
+      ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+      ctx.drawImage(img,0,0,c.width,c.height);
+      for(const quality of [.88,.76,.62]){
+        const encoded=c.toDataURL('image/jpeg',quality).split(',')[1];
+        if(encoded&&encoded.length<=2000000)return encoded;
+      }
+      throw Error('الصورة كبيرة بعد الضغط. جرّب صورة أصغر.');
+    }finally{URL.revokeObjectURL(url);}
+  }
+  async function openPhoto(button){
+    const id=button.dataset.cashReceiptPhoto;
+    if(!isAdmin()||!uuid.test(id)||document.getElementById('awtarCashReceiptPhoto'))return;
+    const user=session.user.id;
+    const dialog=document.createElement('dialog');
+    dialog.id='awtarCashReceiptPhoto';dialog.dir='rtl';
+    dialog.setAttribute('aria-labelledby','awtarCashReceiptPhotoTitle');
+    dialog.style.cssText='width:min(88vw,480px);max-width:100%;box-sizing:border-box;max-height:88vh;overflow:auto;padding:16px;border:1px solid #b9ccc6;border-radius:14px;background:#fff;color:#172b29';
+    dialog.innerHTML='<h2 id="awtarCashReceiptPhotoTitle">تعديل وصل المصروف</h2>'+
+      '<p data-entry></p><p>الصورة تنحفظ على نفس المصروف، بدون تغيير المبلغ أو الرصيد.</p>'+
+      '<form><fieldset style="padding:0;border:0" disabled>'+
+      '<label for="awtarCashReceiptPhotoGallery">اختيار صورة من الاستوديو</label><input id="awtarCashReceiptPhotoGallery" type="file" accept="image/*">'+
+      '<label for="awtarCashReceiptPhotoCamera">تصوير الوصل</label><input id="awtarCashReceiptPhotoCamera" type="file" accept="image/*" capture="environment">'+
+      '<button type="submit" disabled style="min-height:44px">حفظ الوصل</button></fieldset></form>'+
+      '<p role="status" aria-live="polite">جارٍ تحميل الوصل…</p>'+
+      '<img hidden alt="صورة وصل المصروف" style="max-width:100%;max-height:38vh;object-fit:contain">'+
+      '<button type="button" data-close style="min-height:44px;margin-top:10px">إغلاق</button>';
+    try{
+      const e=JSON.parse(button.parentElement.querySelector('[data-expense-receipt]').dataset.expenseReceipt);
+      dialog.querySelector('[data-entry]').textContent=[e.category,datefmt(e.date),fmt(e.amount)].join(' · ');
+    }catch(_){}
+    const form=dialog.querySelector('form'), fields=dialog.querySelector('fieldset'),
+      status=dialog.querySelector('[role=status]'), img=dialog.querySelector('img'),
+      save=form.querySelector('[type=submit]'), close=dialog.querySelector('[data-close]');
+    let source=null,pending=null,working=false,sequence=0;
+    const active=()=>dialog.isConnected&&isAdmin()&&session.user.id===user;
+    const view=b64=>{img.hidden=!b64;if(b64)img.src='data:image/jpeg;base64,'+b64;else img.removeAttribute('src');};
+    const finish=()=>{dialog.close();dialog.remove();if(button.isConnected)button.focus();};
+    close.onclick=()=>{if(!working)finish();};
+    dialog.addEventListener('cancel',event=>{event.preventDefault();if(!working)finish();});
+    form.addEventListener('change',async event=>{
+      const input=event.target,file=input.files?.[0];
+      if(!file||!active()||working)return;
+      const token=++sequence;
+      pending=null;save.disabled=true;status.textContent='جارٍ تجهيز الصورة…';
+      try{
+        const jpeg=await smallJpeg(file);
+        if(!active()||token!==sequence)return;
+        pending=jpeg;view(jpeg);save.disabled=false;
+        status.textContent=source?'معاينة الصورة الجديدة. اضغط حفظ لاستبدال الوصل.':'معاينة الصورة. اضغط حفظ لإرفاق الوصل.';
+      }catch(error){
+        if(!active()||token!==sequence)return;
+        view(source?.jpeg);status.textContent=error.message;
+      }
+      input.value='';
+    });
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(working||!active()||!pending)return;
+      working=true;fields.disabled=true;close.disabled=true;
+      status.textContent='جارٍ حفظ الوصل…';
+      try{
+        const result=await api(savePhoto,{p_entry_id:id,p_expected_version:source?.version||null,p_jpeg:pending});
+        if(!active())return;
+        if(!uuid.test(result||''))throw Error('تعذّر تأكيد الحفظ. افتح الوصل من جديد قبل إعادة المحاولة.');
+        source={version:result,jpeg:pending};pending=null;save.disabled=true;
+        status.textContent='تم حفظ صورة الوصل على نفس المصروف.';
+      }catch(error){
+        if(active())status.textContent=error.message||'تعذّر حفظ الوصل.';
+      }finally{working=false;if(active()){fields.disabled=false;close.disabled=false;}}
+    });
+    document.body.append(dialog);dialog.showModal();
+    try{
+      source=await api(readPhoto,{p_entry_id:id});
+      if(!active())return;
+      if(source&&(!uuid.test(source.version||'')||!(/^[A-Za-z0-9+/]+={0,2}$/.test(source.jpeg||''))))throw Error('تعذّر قراءة الوصل.');
+      view(source?.jpeg);fields.disabled=false;
+      status.textContent=source?'الوصل المحفوظ ظاهر أدناه. اختيار صورة ثانية لا يغيّره إلا بعد الحفظ.':'ماكو صورة مرفقة لهذا المصروف.';
+    }catch(error){if(active())status.textContent=error.message||'تعذّر تحميل الوصل.';}
+  }
+  app.addEventListener('click',e=>{
+    const button=e.target.closest('[data-cash-receipt-photo]');
+    if(button&&isAdmin())void openPhoto(button);
   });
 })();
 </script>
