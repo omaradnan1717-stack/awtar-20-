@@ -2,8 +2,9 @@
 (() => {
   const employeeName = 'hamdan.1177';
   const endpoint = '/rest/v1/awtar_meat_purchases';
-  const canEnter = () => profile?.role === 'employee' && profile.username === employeeName;
   const isAdmin = () => profile?.role === 'admin';
+  const canEnter = () => isAdmin() || (profile?.role === 'employee' && profile.username === employeeName);
+  const purchasePrices = [16000, 17000];
   const number = new Intl.NumberFormat('en-US', {maximumFractionDigits: 3});
   const supplierKey = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
   const paymentKind = 'تسديد لحوم';
@@ -50,7 +51,7 @@
   }
 
   function addButton() {
-    if ((!canEnter() && !isAdmin()) || nav.querySelector('[data-meat-ledger]')) return;
+    if (!canEnter() || nav.querySelector('[data-meat-ledger]')) return;
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.meatLedger = '';
@@ -72,9 +73,9 @@
   };
 
   function openLedger(filters = {}) {
-    if (!canEnter() && !isAdmin()) return;
+    if (!canEnter()) return;
     const owner = isAdmin();
-    app.innerHTML = owner ? `
+    const report = owner ? `
       <section class="panel"><h2>سجل اللحوم بالآجل</h2>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px 18px">
         <div role="group" aria-label="الشهر والسنة" style="display:grid;grid-template-columns:1fr 1.3fr;gap:8px;min-width:0">
@@ -87,13 +88,17 @@
         <label style="min-width:0">المجهّز<select id="meatSupplier" style="min-width:0"><option value="">كل المجهّزين</option></select></label>
       </div>
       <button type="button" id="meatRefresh" style="margin-top:10px">تحديث الكشف</button>
-      <div id="meatRows" aria-live="polite"></div></section>` : `
+      <div id="meatRows" aria-live="polite"></div></section>` : '';
+    const entry = `
       <section class="panel"><h2>تسجيل شراء لحوم بالآجل</h2>
       <form id="meatForm">
       <label>تاريخ الشراء<input name="date" type="date" value="${today()}" required></label>
       <label>المجهّز<input name="supplier" maxlength="100" required></label>
       <label>الكمية (كغم)<input name="kg" type="number" min=".001" max="10000" step=".001" inputmode="decimal" required></label>
-      <label>سعر الكيلو (دينار)<input name="price" type="number" min="1" max="100000000" step="1" inputmode="numeric" required></label>
+      <label>سعر الكيلو (دينار)<select name="price" required>
+        <option value="">اختر سعر الكيلو</option>
+        ${purchasePrices.map(price => `<option value="${price}">${fmt(price)}</option>`).join('')}
+      </select></label>
       <label>رقم الوصل أو ملاحظة<input name="note" maxlength="300"></label>
       <div><div class="actions"><button type="button" id="meatScan">سكنر الوصل</button><button type="button" id="meatPick">اختيار صورة</button><button type="button" id="meatRemove" hidden>إزالة الصورة</button></div>
       <input name="camera" type="file" accept="image/*" capture="environment" hidden>
@@ -102,8 +107,9 @@
       <img id="meatPreview" alt="معاينة الوصل" style="max-width:100%;max-height:320px" hidden></div>
       <output id="meatTotal" class="notice">مبلغ الشراء ${fmt(0)}</output>
       <button type="submit">حفظ بالآجل</button><p id="meatStatus" role="status"></p></form></section>`;
+    app.innerHTML = entry + report;
+    bindEntry();
     if (owner) bindReport(filters);
-    else bindEntry();
   }
 
   function bindEntry() {
@@ -115,7 +121,7 @@
     let readingPhoto = false;
     let sending = false;
     let pending = null;
-    const getAmount = () => Math.round((fields.kg.valueAsNumber || 0) * (fields.price.valueAsNumber || 0));
+    const getAmount = () => Math.round((fields.kg.valueAsNumber || 0) * Number(fields.price.value));
     const update = () => { el('meatTotal').textContent = 'مبلغ الشراء ' + fmt(getAmount()); };
     const setPhoto = value => {
       photo = value;
@@ -125,7 +131,7 @@
       preview.hidden = !value;
       el('meatRemove').hidden = !value;
     };
-    fields.kg.oninput = fields.price.oninput = update;
+    fields.kg.oninput = fields.price.onchange = update;
     el('meatScan').onclick = () => fields.camera.click();
     el('meatPick').onclick = () => fields.picker.click();
     el('meatRemove').onclick = () => {
@@ -153,13 +159,18 @@
       event.preventDefault();
       if (!canEnter() || readingPhoto || sending) return;
       const status = el('meatStatus');
+      const price = Number(fields.price.value);
+      if (!purchasePrices.includes(price)) {
+        status.textContent = 'اختر سعر الكيلو.';
+        return;
+      }
       if (!fields.supplier.value.trim() || getAmount() < 1 || !photo) {
         status.textContent = 'أدخل اسم المجهّز ومبلغ شراء صحيح وأرفق صورة الوصل.';
         return;
       }
       const record = {
         purchase_date: fields.date.value, supplier: fields.supplier.value.trim(), meat_type: 'لحوم',
-        kg: fields.kg.valueAsNumber, price_per_kg: fields.price.valueAsNumber,
+        kg: fields.kg.valueAsNumber, price_per_kg: price,
         note: fields.note.value.trim(), receipt: photo
       };
       const fingerprint = JSON.stringify(record);
