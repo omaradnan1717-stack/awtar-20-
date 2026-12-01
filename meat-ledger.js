@@ -39,7 +39,7 @@
   }
 
   async function loadPurchases(end, alive = () => true) {
-    const query = '?select=id,purchase_date,supplier,kg,price_per_kg,total,note&order=purchase_date.desc,id.desc&purchase_date=lte.' + end + '&limit=500';
+    const query = '?select=id,purchase_date,supplier,kg,price_per_kg,total,note,receipt_group_id&order=purchase_date.desc,id.desc&purchase_date=lte.' + end + '&limit=500';
     const rows = [];
     let page;
     do {
@@ -88,17 +88,16 @@
         <label style="min-width:0">المجهّز<select id="meatSupplier" style="min-width:0"><option value="">كل المجهّزين</option></select></label>
       </div>
       <button type="button" id="meatRefresh" style="margin-top:10px">تحديث الكشف</button>
+      <p id="meatDeleteStatus" role="status"></p>
       <div id="meatRows" aria-live="polite"></div></section>` : '';
     const entry = `
       <section class="panel"><h2>تسجيل شراء لحوم بالآجل</h2>
       <form id="meatForm">
       <label>تاريخ الشراء<input name="date" type="date" value="${today()}" required></label>
       <label>المجهّز<input name="supplier" maxlength="100" required></label>
-      <label>الكمية (كغم)<input name="kg" type="number" min=".001" max="10000" step=".001" inputmode="decimal" required></label>
-      <label>سعر الكيلو (دينار)<select name="price" required>
-        <option value="">اختر سعر الكيلو</option>
-        ${purchasePrices.map(price => `<option value="${price}">${fmt(price)}</option>`).join('')}
-      </select></label>
+      <fieldset><legend>وزن اللحوم حسب سعر الكيلو</legend>
+      ${purchasePrices.map(price => `<label>${fmt(price)} للكيلو<input name="kg${price}" type="number" min=".001" max="10000" step=".001" inputmode="decimal" placeholder="الوزن بالكغم"></label>`).join('')}
+      </fieldset>
       <label>رقم الوصل أو ملاحظة<input name="note" maxlength="300"></label>
       <div><div class="actions"><button type="button" id="meatScan">سكنر الوصل</button><button type="button" id="meatPick">اختيار صورة</button><button type="button" id="meatRemove" hidden>إزالة الصورة</button></div>
       <input name="camera" type="file" accept="image/*" capture="environment" hidden>
@@ -121,7 +120,10 @@
     let readingPhoto = false;
     let sending = false;
     let pending = null;
-    const getAmount = () => Math.round((fields.kg.valueAsNumber || 0) * Number(fields.price.value));
+    const weights = purchasePrices.map(price => ({price, input: fields.namedItem('kg' + price)}));
+    const getLines = () => weights.map(({price, input}) => ({price_per_kg: price, kg: input.valueAsNumber}))
+      .filter(line => line.kg > 0);
+    const getAmount = () => getLines().reduce((sum, line) => sum + Math.round(line.kg * line.price_per_kg), 0);
     const update = () => { el('meatTotal').textContent = 'مبلغ الشراء ' + fmt(getAmount()); };
     const setPhoto = value => {
       photo = value;
@@ -131,7 +133,7 @@
       preview.hidden = !value;
       el('meatRemove').hidden = !value;
     };
-    fields.kg.oninput = fields.price.onchange = update;
+    for (const {input} of weights) input.oninput = update;
     el('meatScan').onclick = () => fields.camera.click();
     el('meatPick').onclick = () => fields.picker.click();
     el('meatRemove').onclick = () => {
@@ -159,37 +161,34 @@
       event.preventDefault();
       if (!canEnter() || readingPhoto || sending) return;
       const status = el('meatStatus');
-      const price = Number(fields.price.value);
-      if (!purchasePrices.includes(price)) {
-        status.textContent = 'اختر سعر الكيلو.';
-        return;
-      }
+      const lines = getLines();
       if (!fields.supplier.value.trim() || getAmount() < 1 || !photo) {
         status.textContent = 'أدخل اسم المجهّز ومبلغ شراء صحيح وأرفق صورة الوصل.';
         return;
       }
       const record = {
         purchase_date: fields.date.value, supplier: fields.supplier.value.trim(), meat_type: 'لحوم',
-        kg: fields.kg.valueAsNumber, price_per_kg: price,
-        note: fields.note.value.trim(), receipt: photo
+        note: fields.note.value.trim()
       };
-      const fingerprint = JSON.stringify(record);
+      const fingerprint = JSON.stringify([record, lines, photo]);
       if (pending && pending.fingerprint !== fingerprint) {
         status.textContent = 'تعذّر تأكيد الحفظ السابق. أعد نفس البيانات حتى نتحقق منه قبل تسجيل وصل جديد.';
         return;
       }
-      pending ||= {id: id(), fingerprint};
+      pending ||= {ids: lines.map(() => id()), fingerprint};
+      const group = lines.length > 1 ? pending.ids[0] : null;
+      const rows = lines.map((line, index) => ({
+        ...record, ...line, id: pending.ids[index], receipt_group_id: group, receipt: photo
+      }));
       sending = submit.disabled = true;
       status.textContent = 'جارٍ حفظ الشراء…';
       try {
         try {
-          await api(endpoint, {...record, id: pending.id});
+          await api(endpoint + '?select=id', rows);
         } catch (error) {
-          const confirmed = await api(endpoint + '?select=id&id=eq.' + encodeURIComponent(pending.id));
-          if (!confirmed.length) {
-            pending = null;
-            throw error;
-          }
+          const confirmed = await api(endpoint + '?select=id&id=in.(' + pending.ids.join(',') + ')');
+          if (!confirmed.length) pending = null;
+          if (confirmed.length !== rows.length) throw error;
         }
         pending = null;
         const date = fields.date.value;
@@ -201,6 +200,7 @@
         update();
         el('meatPhotoStatus').textContent = 'صوّر الوصل التالي أو اختَر صورته.';
         status.textContent = 'تم حفظ الشراء بالآجل.';
+        document.getElementById('meatRefresh')?.click();
       } catch (error) {
         status.textContent = 'تعذّر تأكيد الحفظ: ' + error.message;
       } finally {
@@ -214,6 +214,7 @@
     const year = document.getElementById('meatYear');
     const supplier = document.getElementById('meatSupplier');
     const list = document.getElementById('meatRows');
+    const deleteStatus = document.getElementById('meatDeleteStatus');
     if (filters.selected) {
       [year.value, month.value] = filters.selected.split('-');
     }
@@ -232,14 +233,25 @@
       }
       return [...days.keys()].sort().reverse().map(day => {
         const purchases = days.get(day);
+        const receipts = new Map();
+        for (const row of purchases) {
+          const key = row.receipt_group_id || row.id;
+          if (!receipts.has(key)) receipts.set(key, []);
+          receipts.get(key).push(row);
+        }
         return `<details class="daily-ledger-day" data-meat-day="${esc(day)}"${(openDays.get(day) ?? day === currentDay) ? ' open' : ''}>
           <summary><strong>${day === currentDay ? 'اليوم · ' : ''}${esc(datefmt(day))}</strong>
           <span style="display:inline-flex;flex-wrap:wrap;gap:4px 10px"><span>${number.format(totalKg(purchases))} كغم</span><span>${fmt(totalAmount(purchases))}</span></span></summary>
-          <div style="padding:0 10px">${purchases.map(row => `<article style="padding:12px 0;border-top:1px solid #e4ecea">
+          <div style="padding:0 10px">${[...receipts.values()].map(lines => {
+            const [row] = lines;
+            return `<article style="padding:12px 0;border-top:1px solid #e4ecea">
             <h3>${esc(row.supplier || 'بدون اسم مجهّز')}</h3>
-            <p>${number.format(row.kg)} كغم × ${fmt(row.price_per_kg)} · <strong>${fmt(row.total)}</strong></p>
+            ${lines.map(line => `<p>${number.format(line.kg)} كغم × ${fmt(line.price_per_kg)} · <strong>${fmt(line.total)}</strong></p>`).join('')}
+            ${lines.length > 1 ? `<p>مجموع الوصل <strong>${fmt(totalAmount(lines))}</strong></p>` : ''}
             ${row.note ? '<p>' + esc(row.note) + '</p>' : ''}
-            <div data-meat-receipt="${esc(row.id)}">جارٍ تحميل صورة الوصل…</div></article>`).join('') || '<p>ماكو قيود لهذا اليوم.</p>'}</div>
+            <div data-meat-receipt="${esc(row.id)}">جارٍ تحميل صورة الوصل…</div>
+            <button type="button" class="danger" data-meat-delete="${esc(row.receipt_group_id || row.id)}">حذف الوصل</button></article>`;
+          }).join('') || '<p>ماكو قيود لهذا اليوم.</p>'}</div>
           </details>`;
       }).join('') || '<p>ماكو قيود لهالشهر.</p>';
     }
@@ -273,6 +285,9 @@
         '</tbody></table></div>' : '<p>ماكو تسديدات لهذا الشهر.</p>'}
       <h3>سجل المشتريات اليومي</h3>` + dailyLedger(rows);
       bindPaymentForm();
+      for (const button of list.querySelectorAll('[data-meat-delete]')) {
+        button.onclick = () => deleteReceipt(button);
+      }
       for (const day of list.querySelectorAll('[data-meat-day]')) {
         day.addEventListener('toggle', () => {
           if (day.isConnected) openDays.set(day.dataset.meatDay, day.open);
@@ -408,6 +423,37 @@
         }
       };
     }
+    async function deleteReceipt(button) {
+      if (!isAdmin() || sending) return;
+      const key = button.dataset.meatDelete;
+      const lines = records.filter(row => (row.receipt_group_id || row.id) === key);
+      const [receipt] = lines;
+      if (!receipt) return;
+      const message = 'حذف وصل ' + (receipt.supplier || 'اللحوم') + ' بتاريخ ' + datefmt(receipt.purchase_date) +
+        ' وقيمة ' + fmt(totalAmount(lines)) + '؟ يُخصم مبلغ الوصل من مشتريات المجهّز.';
+      if (!confirm(message)) return;
+
+      const ids = lines.map(row => row.id);
+      const path = endpoint + '?select=id&id=in.(' + encodeURIComponent(ids.join(',')) + ')';
+      button.disabled = sending = true;
+      deleteStatus.textContent = 'جارٍ حذف الوصل…';
+      try {
+        try {
+          const deleted = await api(path, null, 'DELETE');
+          if (deleted?.length !== ids.length) throw Error('تعذّر تأكيد حذف الوصل.');
+        } catch (error) {
+          const remaining = await api(path);
+          if (remaining.length) throw error;
+        }
+        deleteStatus.textContent = 'تم حذف الوصل من سجل اللحوم.';
+      } catch (error) {
+        deleteStatus.textContent = 'تعذّر حذف الوصل: ' + error.message;
+      } finally {
+        button.disabled = sending = false;
+        if (list.isConnected) await refresh();
+      }
+    }
+
     async function refresh() {
       if (!isAdmin() || sending) return;
       if (!year.reportValidity()) return;
