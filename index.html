@@ -95,7 +95,7 @@ printParty=function(pid){
  addPartyStatementWhatsApp(pid);
 };
 
-</script><script src="config.js?v=project-link-20261116"></script><script src="secure.js?v=cashier-custody-20261203"></script><script>
+</script><script src="config.js?v=project-link-20261116"></script><script src="secure.js?v=staff-permissions-20261203"></script><script>
 'use strict';
 // Uses the existing revision-checked state transaction: both revenues commit together.
 const renderBeforeCashier = render;
@@ -333,7 +333,7 @@ if(profile?.role==='admin')render();
     await oldDaily.apply(this,arguments);
     const form=document.getElementById('cloudSpend');if(!form||form.querySelector('[name=payment_kind]'))return;
     const ps=profile.role==='admin'?db.parties.filter(p=>p.type==='debt'):await api('/rest/v1/rpc/awtar_accounts',{});
-    form.insertAdjacentHTML('afterbegin',`<div><label>طريقة الشراء</label><select name="payment_kind"><option value="cash">نقدي — خصم من المصروف اليومي</option><option value="credit">آجل — ترحيل إلى مكتب الديون</option></select></div><div id="receiptPartyBox" hidden><label>مكتب الديون</label><select name="receipt_party"><option value="">اختر المكتب</option>${ps.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>`);
+    form.insertAdjacentHTML('afterbegin',`<div><label>طريقة الشراء</label><select name="payment_kind"><option value="cash">نقدي — خصم من المصروف اليومي</option>${profile.role==='admin'||profile.debts_enabled?'<option value="credit">آجل — ترحيل إلى مكتب الديون</option>':''}</select></div><div id="receiptPartyBox" hidden><label>مكتب الديون</label><select name="receipt_party"><option value="">اختر المكتب</option>${ps.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>`);
     form.insertAdjacentHTML('beforeend','<div><label>صورة الوصل — اختياري للمصروف النقدي (حتى 10 MB)</label><input name="receipt_file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.heic,.heif"></div><div><label>تصوير الوصل بالكاميرا</label><input name="receipt_camera" type="file" accept="image/*" capture="environment"></div><p class="muted">الآجل يضاف لدين المكتب مع الوصل دون خصم نقدي. المصروف النقدي ينحفظ بوصل أو بدون وصل، وينخصم من الرصيد بنفس الطريقة.</p>');
     const update=()=>{const credit=form.elements.payment_kind.value==='credit';document.getElementById('receiptPartyBox').hidden=!credit;form.elements.receipt_party.required=credit;form.querySelector('button[type=submit],button:not([type])').textContent=credit?'حفظ الآجل وترحيله للمكتب':'حفظ وخصم المبلغ';};
     form.elements.payment_kind.onchange=update;update();
@@ -342,7 +342,7 @@ if(profile?.role==='admin')render();
     await mountList();
   };
   const oldEmployee=employee;
-  employee=async function(){await oldEmployee.apply(this,arguments);await mountList();};
+  employee=async function(){await oldEmployee.apply(this,arguments);if(profile?.expenses_enabled)await mountList();};
   async function mountList(){
     if(!document.getElementById('receiptListPanel'))app.insertAdjacentHTML('beforeend','<section id="receiptListPanel" class="panel"><h2>وصولات النقدي والآجل</h2><button type="button" data-receipt-refresh>تحديث الوصولات</button><div id="receiptPending"></div><div id="receiptList"></div></section>');
     const pending=sessionStorage.getItem(pendingKey());
