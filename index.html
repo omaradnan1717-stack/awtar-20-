@@ -3,7 +3,54 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102a2b"><title>أوتار | الإدارة المالية</title><style>:root{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#203134;background:#f3f6f5}*{box-sizing:border-box}body{margin:0}header{background:#102a2b;color:white;padding:23px 16px}header h1{margin:0;font-size:24px}header small{color:#c5d5d1}main{max-width:1100px;margin:auto;padding:16px}nav{display:flex;gap:8px;overflow:auto;padding:12px 0}button,.btn{border:0;border-radius:10px;background:#17685c;color:white;padding:11px 15px;font:inherit;cursor:pointer}nav button{white-space:nowrap;background:#dce9e6;color:#183e38}nav button.active{background:#17685c;color:white}.panel{background:white;padding:18px;border-radius:16px;box-shadow:0 2px 10px #153d3510;margin-bottom:14px}h2{margin:0 0 14px;font-size:19px}h3{margin:10px 0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.stat{background:white;padding:18px;border-radius:14px;border-right:4px solid #17685c}.stat b{display:block;font-size:22px;margin-top:8px}.muted{color:#667d7a;font-size:13px}form{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}label{font-size:13px;color:#526763;display:block;margin-bottom:5px}input,select{width:100%;font:inherit;padding:11px;border:1px solid #cbd9d6;border-radius:9px;background:white}form button{align-self:end}table{width:100%;border-collapse:collapse;min-width:620px}th,td{text-align:right;padding:11px;border-bottom:1px solid #e4ecea;font-size:14px}th{background:#eef4f2}.scroll{overflow:auto}.danger{background:#a93434}.light{background:#e6efed;color:#21483f}.actions{display:flex;gap:8px;flex-wrap:wrap}.hidden{display:none!important}.notice{padding:12px;background:#fff8e8;border-radius:10px;color:#70531c}.topline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}@media print{header,nav,form,.no-print,button{display:none!important}main{max-width:none}.panel{box-shadow:none}body{background:white}}.daily-ledger-day{border:1px solid #dce9e6;border-radius:10px;margin-top:8px}.daily-ledger-day>summary{cursor:pointer;padding:10px 12px;background:#edf4f2;border-radius:9px;line-height:1.6}.daily-ledger-day>summary strong{margin-inline-end:.65em;white-space:nowrap}</style><link rel="manifest" href="manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="./0DEC2553-8C77-4E51-89F2-A824319E9690.png">
 <link rel="icon" type="image/png" href="./0DEC2553-8C77-4E51-89F2-A824319E9690.png">
-</head><body><header><div style="max-width:1100px;margin:auto"><h1>مطعم وكافيه أوتار</h1><small>نظام الإدارة المالية • الإيرادات والمصروفات والديون</small></div></header><main><nav id="nav"></nav><div id="app"></div></main><script>
+<style id="awtar-opening-style">
+#awtar-opening{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;isolation:isolate;overflow:hidden;text-align:center;color:#f9efdc;background:radial-gradient(ellipse at 50% 32%,var(--opening-glow),transparent 65%),var(--opening-bg);transition:opacity .32s ease}
+#awtar-opening[data-closing]{opacity:0;pointer-events:none}
+#awtar-opening::before{content:"";position:absolute;inset:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));border:1px solid #e9c58242;pointer-events:none}
+#awtar-opening .opening-brand{width:min(88%,28rem);padding:48px 0}
+#awtar-opening .opening-mark{position:relative;overflow:hidden;width:clamp(72px,24vmin,132px);aspect-ratio:1;margin:auto;border:1px solid #e9c582aa;border-radius:24%;box-shadow:0 15px 38px #0008,0 0 30px #e9c58226;animation:awtarOpeningMark 1.3s cubic-bezier(.2,.72,.2,1) both}
+#awtar-opening .opening-mark img{display:block;width:100%;height:100%;object-fit:cover}
+#awtar-opening .opening-mark::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 36%,#fff9 51%,transparent 66%);animation:awtarOpeningShine .85s ease 1.08s both}
+#awtar-opening .opening-title{font-size:clamp(2.4rem,12vmin,4rem);line-height:1.35;color:inherit;margin:14px 0 4px;animation:awtarOpeningText .65s ease .64s both}
+#awtar-opening .opening-subtitle{font-size:clamp(1rem,4vmin,1.25rem);color:#ecd0a0;margin:0;animation:awtarOpeningText .65s ease .78s both}
+#awtar-opening .opening-skip{position:absolute;inset-inline-end:max(22px,env(safe-area-inset-left));top:max(22px,env(safe-area-inset-top));min-height:44px;border:1px solid #e9c58266;border-radius:999px;background:#111b;color:#fff0d7;font:inherit;font-size:.85rem;padding:0 16px}
+#awtar-opening .opening-skip:focus-visible{outline:2px solid #ecd0a0;outline-offset:4px}
+@keyframes awtarOpeningMark{from{opacity:0;transform:perspective(600px) scale(4) rotateX(32deg) rotateZ(-12deg);filter:blur(2px)}to{opacity:1;transform:perspective(600px) scale(1) rotateX(0) rotateZ(0);filter:blur(0)}}
+@keyframes awtarOpeningShine{from{transform:translateX(-110%)}to{transform:translateX(110%)}}
+@keyframes awtarOpeningText{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){#awtar-opening,#awtar-opening *{animation:none!important;transition:none!important}#awtar-opening .opening-mark::after{display:none}}
+@media print{#awtar-opening{display:none!important}}
+</style>
+</head><body><div id="awtar-opening" role="dialog" aria-modal="true" aria-labelledby="awtar-opening-title" dir="rtl" style="--opening-bg:#071b1a;--opening-glow:#1e4b44">
+  <div class="opening-brand">
+    <div class="opening-mark"><img src="./0DEC2553-8C77-4E51-89F2-A824319E9690.png" alt="" fetchpriority="high"></div>
+    <h2 id="awtar-opening-title" class="opening-title">أوتار</h2>
+    <p class="opening-subtitle">الإيرادات والمصروفات</p>
+  </div>
+  <button type="button" class="opening-skip">تخطّي</button>
+</div><script>
+(function(){
+  const opening=document.getElementById('awtar-opening');
+  const skip=opening.querySelector('button');
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function close(){
+    if(opening.hasAttribute('data-closing'))return;
+    clearTimeout(timer);
+    document.removeEventListener('keydown',openingKeys);
+    opening.setAttribute('data-closing','');
+    skip.disabled=true;
+    if(reduced)opening.remove();
+    else setTimeout(()=>opening.remove(),320);
+  }
+  function openingKeys(event){
+    if(event.key==='Escape'){event.preventDefault();close();}
+    if(event.key==='Tab'){event.preventDefault();skip.focus();}
+  }
+  const timer=setTimeout(close,reduced?950:2650);
+  skip.addEventListener('click',close);
+  document.addEventListener('keydown',openingKeys);
+})();
+</script><header><div style="max-width:1100px;margin:auto"><h1>مطعم وكافيه أوتار</h1><small>نظام الإدارة المالية • الإيرادات والمصروفات والديون</small></div></header><main><nav id="nav"></nav><div id="app"></div></main><script>
 'use strict';const KEY='awtar_finance_v1';const tabs=[['home','لوحة التحكم'],['income','الإيرادات'],['expense','المصروفات'],['debts','الديون'],['suppliers','المجهزين'],['report','التقارير'],['backup','النسخ الاحتياطي']];let db=load(),tab='home',filterMonth=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,7);function load(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&Array.isArray(x.entries)&&Array.isArray(x.parties))return x}catch(e){}return {entries:[],parties:[]}}function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('تعذر الحفظ. تحقق من مساحة الجهاز وإعدادات Safari.')}}const fmt=n=>Number(n||0).toLocaleString('en-US')+' د.ع',esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),today=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-')},datefmt=s=>s?`${s.slice(8,10)}/${s.slice(5,7)}/${s.slice(0,4)}`:'',id=()=>globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID():String(Date.now())+Math.random(),sum=(a)=>a.reduce((s,x)=>s+Number(x.amount||0),0),entries=(type)=>db.entries.filter(x=>x.type===type),moneyField='<div><label>المبلغ (دينار عراقي)</label><input name="amount" type="number" min="1" step="1" required></div>',dateField=`<div><label>التاريخ</label><input name="date" type="date" value="${today()}" required></div>`,noteField='<div><label>ملاحظات</label><input name="note" maxlength="300" placeholder="اختياري"></div>';function stat(name,value){return `<div class="stat"><span class="muted">${name}</span><b>${fmt(value)}</b></div>`}function render(){document.getElementById('nav').innerHTML=tabs.map(([k,n])=>`<button class="${tab===k?'active':''}" onclick="go('${k}')">${n}</button>`).join('');document.getElementById('app').innerHTML=({home:home,income:()=>ledger('income'),expense:()=>ledger('expense'),suppliers:()=>parties('supplier'),debts:()=>parties('debt'),advances:()=>parties('advance'),report,backup,monthly:()=>typeof monthlyLanding==='function'?monthlyLanding():''})[tab]()}function go(t){tab=t;render()}function home(){const m=filterMonth,ins=entries('income').filter(x=>x.date.startsWith(m)),outs=entries('expense').filter(x=>x.date.startsWith(m));return `<section class="panel topline"><h2>ملخص الشهر</h2><input style="max-width:200px" type="month" value="${m}" onchange="filterMonth=this.value;render()"></section><div class="cards">${stat('إجمالي الإيرادات',sum(ins))}${stat('إجمالي المصروفات',sum(outs))}${stat('الفرق التشغيلي',sum(ins)-sum(outs))}${stat('الرصيد النقدي المسجل',cashBalance())}</div><section class="panel" style="margin-top:14px"><h2>آخر العمليات</h2>${entryTable(db.entries.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created).slice(0,12),false)}</section><div class="notice">الفرق التشغيلي ليس صافي الربح المحاسبي النهائي؛ لا يشمل تكلفة المخزون المستهلك والضرائب والتسويات. الرصيد النقدي مبني على العمليات النقدية المسجلة فقط.</div>`}function cashBalance(){return db.entries.reduce((s,e)=>s+(e.method==='نقدي'?(e.type==='income'?1:e.type==='expense'?-1:0)*e.amount:0),0)}function ledger(type){const inc=type==='income',cats=inc?['مبيعات المطعم','مبيعات الكافيه','توصيل','إيراد آخر']:['مواد غذائية','مشروبات','رواتب','إيجار','كهرباء','غاز','صيانة','نقل','مستلزمات','مصروف آخر'];return `<section class="panel"><h2>إضافة ${inc?'إيراد':'مصروف'}</h2><form onsubmit="addEntry(event,'${type}')">${dateField.replace(/value="[^"]*"/,`value="${today()}"`)}${moneyField}<div><label>التصنيف</label><select name="category">${cats.map(x=>`<option>${x}</option>`).join('')}</select></div><div><label>طريقة الدفع</label><select name="method"><option>نقدي</option><option>ماستر كارد</option><option>تحويل</option><option>توصيل / منصة</option></select></div>${noteField}<button>حفظ العملية</button></form></section><section class="panel"><div class="topline"><h2>سجل ${inc?'الإيرادات':'المصروفات'}</h2><b>${fmt(sum(entries(type)))}</b></div>${dailyLedgerTable(entries(type).slice().sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created))}</section>`}function dailyLedgerTable(rows){
   const currentDay=today();
   const days=new Map();
@@ -520,47 +567,7 @@ refreshAdmin = async function() {
   });
 })();
 </script>
-<style>
-#awtarWelcome{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:24px;background:rgba(10,35,33,.65)}
-#awtarWelcome .welcome-card{width:100%;max-width:390px;text-align:center;background:#fff;color:#203134;border-radius:24px;padding:32px 24px;box-shadow:0 20px 70px #0004}
-#awtarWelcome h2{color:#17685c;margin:12px 0;font-size:23px}
-#awtarWelcome p{line-height:1.9;margin:12px 0 24px}
-#awtarWelcome button{width:100%;min-height:48px}
-#awtarWelcome{overflow:hidden;animation:awtarFade .45s ease both;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
-#awtarWelcome .welcome-card{position:relative;overflow:hidden;animation:awtarEnter .7s cubic-bezier(.2,.8,.2,1) both}
-#awtarWelcome .welcome-card:before{content:"";position:absolute;inset:-100%;background:linear-gradient(115deg,transparent 43%,#d5b97526 49%,transparent 55%);pointer-events:none;animation:awtarShine 2.8s ease 1s 2}
-#awtarWelcome .welcome-logo{display:block;width:84px;height:84px;object-fit:cover;border-radius:22px;margin:0 auto 18px;box-shadow:0 8px 24px #17685c26;animation:awtarLogo .8s ease .2s both}
-#awtarWelcome h2{animation:awtarRise .65s ease .35s both}
-#awtarWelcome p{animation:awtarRise .65s ease .5s both}
-#awtarWelcome button{position:relative;animation:awtarRise .65s ease .65s both;transition:transform .18s,background .18s;touch-action:manipulation}
-#awtarWelcome button:active{transform:scale(.97)}
-#awtarWelcome.awtar-closing{animation:awtarFadeOut .25s ease both;pointer-events:none}
-#awtarWelcome.awtar-closing .welcome-card{animation:awtarLeave .25s ease both}
-@keyframes awtarFade{from{opacity:0}to{opacity:1}}
-@keyframes awtarEnter{from{opacity:0;transform:translateY(30px) scale(.94)}to{opacity:1;transform:translateY(0) scale(1)}}
-@keyframes awtarLogo{from{opacity:0;transform:scale(.7) rotate(-10deg)}to{opacity:1;transform:scale(1) rotate(0)}}
-@keyframes awtarRise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
-@keyframes awtarShine{from{transform:translateX(-35%)}to{transform:translateX(35%)}}
-@keyframes awtarFadeOut{to{opacity:0}}
-@keyframes awtarLeave{from{opacity:1;transform:scale(1)}to{opacity:0;transform:translateY(-12px) scale(.97)}}
-@media(prefers-reduced-motion:reduce){#awtarWelcome,#awtarWelcome *{animation:none!important;transition:none!important}}
-@media print{#awtarWelcome{display:none!important}}
-</style>
-<script>
-(function(){
- function showWelcome(){
-  if(document.getElementById('awtarWelcome'))return;
-  var previous=document.activeElement;
-  var overlay=document.createElement('div');overlay.id='awtarWelcome';overlay.dir='rtl';
-  overlay.innerHTML='<section class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="awtarWelcomeTitle" aria-describedby="awtarWelcomeText"><img class="welcome-logo" src="./0DEC2553-8C77-4E51-89F2-A824319E9690.png" alt="شعار أوتار"><h2 id="awtarWelcomeTitle">أهلاً وسهلاً بكم في أوتار</h2><p id="awtarWelcomeText">مطعم وكافيه أوتار<br>نورتونا في نظام الإيرادات والمصروفات<br>نتمنى لكم يوم عمل موفقاً وحافلاً بالنجاح</p><button type="button">بدء العمل</button></section>';
-  function close(){if(overlay.classList.contains('awtar-closing'))return;overlay.classList.add('awtar-closing');document.removeEventListener('keydown',keys);setTimeout(function(){overlay.remove();if(previous&&previous.isConnected)previous.focus();},250);}
-  function keys(e){if(e.key==='Escape'){e.preventDefault();close();}else if(e.key==='Tab'){e.preventDefault();overlay.querySelector('button').focus();}}
-  overlay.querySelector('button').onclick=close;
-  document.body.appendChild(overlay);document.addEventListener('keydown',keys);overlay.querySelector('button').focus();
- }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',showWelcome,{once:true});else showWelcome();
-})();
-</script>
+
 <script id="awtar-partner-accounts">
 /* Shared partner/customer accounts. Stored in the existing versioned cloud state. */
 (()=>{
