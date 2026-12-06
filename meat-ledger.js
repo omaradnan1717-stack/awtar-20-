@@ -35,32 +35,161 @@
       if (!receipts.has(key)) receipts.set(key, []);
       receipts.get(key).push(row);
     }
-    const purchases = [...receipts.values()].map(lines => {
-      const [row] = lines;
-      const weights = lines.map(line => number.format(line.kg) + ' كغم × ' + fmt(line.price_per_kg));
-      return {
-        date: row.purchase_date,
-        text: 'شراء | ' + weights.join(' + ') + ' | ' + fmt(purchaseSum(lines)) + (row.note ? ' | ' + row.note : '')
-      };
-    });
+    const purchases = [...receipts.values()].map(lines => ({
+      date: lines[0].purchase_date,
+      kind: 'add',
+      amount: purchaseSum(lines),
+      note: [lines[0].note, ...lines.map(line => number.format(line.kg) + ' كغم × ' + fmt(line.price_per_kg))]
+        .filter(Boolean).join(' | ')
+    }));
     const settlements = paymentRows.map(row => ({
       date: row.date,
-      text: 'تسديد | ' + fmt(row.amount) + (row.method ? ' | ' + row.method : '')
+      kind: 'pay',
+      amount: Number(row.amount),
+      note: row.method
     }));
-    const movements = [...purchases, ...settlements].sort((a, b) => a.date.localeCompare(b.date));
-    return [
-      'مطعم وكافيه أوتار',
-      'كشف حساب اللحوم — ' + name,
-      'شهر الدين: ' + monthLabel(month),
-      'مشتريات الشهر: ' + fmt(purchaseSum(purchaseRows)),
-      'المسدّد على مشتريات الشهر: ' + fmt(paymentSum(paymentRows)),
-      'المتبقي من هذا الشهر: ' + fmt(remaining),
-      'مدوّر الأشهر السابقة: ' + fmt(prior),
-      'إجمالي المتبقي حتى الشهر المحدد: ' + fmt(prior + remaining),
-      '',
-      'تفاصيل الحركات:',
-      ...(movements.length ? movements.map(row => datefmt(row.date) + ' | ' + row.text) : ['ماكو حركات لهذا الشهر.'])
-    ].join('\n');
+    return {
+      name, month: monthLabel(month), opening: prior, total: purchaseSum(purchaseRows),
+      paid: paymentSum(paymentRows), remaining: prior + remaining,
+      movements: [...purchases, ...settlements].sort((a, b) => a.date.localeCompare(b.date))
+    };
+  }
+
+  async function shareSupplierImage(statement, phone) {
+    try{
+      const {month, opening, total, paid, remaining, movements} = statement;
+      const canvas=document.createElement('canvas');
+      const ctx=canvas.getContext('2d');
+      const font='system-ui, sans-serif';
+  
+      ctx.font='20px '+font;
+      const rows=movements.map(m=>{
+        const lines=[];
+        let line='';
+        for(const word of String(m.note||'').trim().split(/\s+/)){
+          const next=line?line+' '+word:word;
+          if(line&&ctx.measureText(next).width>167){
+            lines.push(line);
+            line=word;
+          }else line=next;
+        }
+        if(line)lines.push(line);
+        return {movement:m,lines,height:Math.max(58,lines.length*25+18)};
+      });
+      const height=452+(rows.length?rows.reduce((n,r)=>n+r.height,0):58);
+      canvas.width=1080;
+      canvas.height=height;
+      ctx.direction='rtl';
+      ctx.textAlign='right';
+      ctx.textBaseline='middle';
+  
+      function fill(color,x,y,w,h){
+        ctx.fillStyle=color;
+        ctx.fillRect(x,y,w,h);
+      }
+      function text(value,x,y,width,size,bold=false,color='#203134'){
+        ctx.fillStyle=color;
+        ctx.font=(bold?'bold ':'')+size+'px '+font;
+        ctx.fillText(value,x,y,width);
+      }
+      fill('#eef3f2',0,0,1080,height);
+      fill('#102a2b',0,0,1080,92);
+      text('مطعم وكافيه أوتار',1028,46,950,40,true,'#fff');
+      fill('#fff',30,110,1020,height-130);
+      text('كشف حساب اللحوم — '+statement.name,1016,152,952,36,true);
+      if(phone||month)text([phone,month].filter(Boolean).join(' · '),1016,192,952,25);
+  
+      const totals=[
+        ...(month?[['مدوّر من الشهر السابق',opening]]:[]),
+        ['مشتريات الشهر',total],
+        ['تسديدات الشهر',paid],
+        [remaining>=0?'المتبقي':'الرصيد لصالحه',Math.abs(remaining)]
+      ];
+      totals.forEach(([label,amount],i)=>{
+        const slot=972/totals.length;
+        const x=1032-(i+1)*slot;
+        fill('#f2f6f5',x,222,slot-16,122);
+        fill('#17685c',x+slot-23,222,7,122);
+        text(label,x+slot-40,256,slot-56,24,false,'#526763');
+        text(fmt(amount),x+slot-40,310,slot-56,33,true);
+      });
+  
+      const columns=[
+        ['التاريخ',1000,158],
+        ['الحركة',820,135],
+        ['المبلغ',666,204],
+        ['الرصيد',445,210],
+        ['ملاحظات',228,167]
+      ];
+      fill('#e8f1ef',60,364,956,58);
+      columns.forEach(([label,x,width])=>text(label,x,393,width,25,true));
+      let y=422,running=opening;
+      if(!rows.length)text('لا توجد حركات',1000,y+29,925,24);
+      rows.forEach(({movement:m,lines,height:rowHeight},i)=>{
+        running+=(m.kind==='add'?1:-1)*m.amount;
+        fill(i%2?'#f6f9f8':'#fff',60,y,956,rowHeight);
+        fill('#e4ecea',60,y+rowHeight-2,956,2);
+        const values=[datefmt(m.date),m.kind==='add'?'شراء':'تسديد',fmt(m.amount),fmt(running)];
+        values.forEach((value,i)=>text(value,columns[i][1],y+rowHeight/2,columns[i][2],24));
+        lines.forEach((line,i)=>text(line,228,y+(rowHeight-(lines.length-1)*25)/2+i*25,167,20));
+        y+=rowHeight;
+      });
+  
+      const png=canvas.toDataURL('image/png').split(',')[1];
+      const bytes=Uint8Array.from(atob(png),char=>char.charCodeAt(0));
+      const file=new File([bytes],'كشف-حساب-اللحوم.png',{type:'image/png'});
+      const url=URL.createObjectURL(file);
+      const link=document.createElement('a');
+      link.href=url;
+      link.download=file.name;
+  
+      let copied=false;
+      if(navigator.clipboard?.write&&typeof ClipboardItem==='function'){
+        try{
+          await navigator.clipboard.write([new ClipboardItem({'image/png':file})]);
+          copied=true;
+        }catch{}
+      }
+  
+      const dialog=document.createElement('dialog');
+      dialog.className='panel';
+      dialog.style.maxWidth='min(420px, 92vw)';
+      const title=document.createElement('h2');
+      title.textContent='إرسال كشف '+statement.name;
+      const instructions=document.createElement('p');
+      instructions.textContent=copied
+        ? 'تم نسخ الصورة. افتح واتساب، اضغط مطوّلاً بحقل الرسالة واختر لصق، ثم اضغط إرسال.'
+        : 'نزّل الصورة، ثم افتح واتساب وأرفقها من الملفات وأرسلها.';
+      const preview=document.createElement('img');
+      preview.src=url;
+      preview.alt='معاينة صورة كشف الحساب';
+      preview.style.width='100%';
+      const actions=document.createElement('div');
+      actions.className='actions';
+      const whatsapp=document.createElement('a');
+      whatsapp.className='btn';
+      whatsapp.href='https://wa.me/'+phone;
+      whatsapp.target='_blank';
+      whatsapp.rel='noopener';
+      whatsapp.textContent='فتح واتساب المجهّز';
+      link.className='btn light';
+      link.textContent='تنزيل الصورة';
+      const close=document.createElement('button');
+      close.type='button';
+      close.className='light';
+      close.textContent='إغلاق';
+      close.onclick=()=>dialog.close();
+      dialog.addEventListener('close',()=>{
+        dialog.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+      },{once:true});
+      actions.append(...(copied?[whatsapp,link]:[link,whatsapp]),close);
+      dialog.append(title,instructions,preview,actions);
+      document.body.append(dialog);
+      dialog.showModal();
+    }catch(error){
+      if(error.name!=='AbortError')alert('تعذّرت مشاركة صورة الكشف. حاول مرة ثانية.');
+    }
   }
 
   function paymentLimit(purchases, payments, choice, date, debtMonth) {
@@ -305,10 +434,9 @@
       ${stat('مدوّر الأشهر السابقة (منفصل)', prior)}</div>
       ${statement ? `<details>
         <summary>كشف حساب المجهّز وإرساله واتساب</summary>
-        <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(statement)}</p>
         <form id="meatShareForm">
           <label>رقم واتساب المجهّز<input name="phone" type="tel" dir="ltr" placeholder="07701234567" maxlength="30" required></label>
-          <button type="submit">فتح واتساب المجهّز مع الكشف</button>
+          <button type="submit">إرسال صورة الكشف عبر واتساب</button>
           <p role="status" id="meatShareStatus"></p>
         </form>
       </details>` : '<p class="muted">اختَر مجهّزاً حتى تعرض كشف حسابه وترسله بالواتساب.</p>'}
@@ -333,13 +461,14 @@
       const shareForm = list.querySelector('#meatShareForm');
       if (shareForm) shareForm.onsubmit = event => {
         event.preventDefault();
-        const value = shareForm.elements.phone.value.trim();
-        const phone = /^[+\s0-9٠-٩۰-۹().-]+$/.test(value) && whatsappPhone(value);
+        const value = shareForm.elements.phone.value.normalize('NFKC').replace(/[\s\p{Cf}().-]/gu, '');
+        const phone = /^\+?[0-9٠-٩۰-۹]+$/.test(value) && whatsappPhone(value);
         if (!phone) {
           list.querySelector('#meatShareStatus').textContent = 'أدخل رقم واتساب صحيح.';
           return;
         }
-        window.location.href = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(statement);
+        list.querySelector('#meatShareStatus').textContent = '';
+        void shareSupplierImage(statement, phone);
       };
       bindPaymentForm();
       for (const button of list.querySelectorAll('[data-meat-delete]')) {
