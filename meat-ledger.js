@@ -255,6 +255,40 @@
           </details>`;
       }).join('') || '<p>ماكو قيود لهالشهر.</p>';
     }
+    function showStatement() {
+      if (!isAdmin() || !supplier.value) return;
+      const {purchaseRows, paymentRows, prior, remaining} = meatTotals(records, payments, loadedMonth, supplier.value);
+      const receipts = new Map();
+      for (const row of purchaseRows) {
+        const key = row.receipt_group_id || row.id;
+        if (!receipts.has(key)) receipts.set(key, []);
+        receipts.get(key).push(row);
+      }
+      const movements = [...receipts.values()].map(lines => ({
+        date: lines[0].purchase_date, type: 'شراء بالآجل', change: purchaseSum(lines),
+        detail: lines.map(row => `${number.format(row.kg)} كغم × ${fmt(row.price_per_kg)}`).join(' + '),
+        note: lines[0].note
+      }));
+      for (const row of paymentRows) {
+        movements.push({date: row.date, type: 'تسديد', change: -Number(row.amount), detail: row.method, note: row.note});
+      }
+      movements.sort((a,b) => a.date.localeCompare(b.date));
+      let balance = prior;
+      const rows = movements.map(row => {
+        balance += row.change;
+        return `<tr><td>${esc(datefmt(row.date))}</td><td>${row.type}</td><td>${esc(row.detail || '')}</td>` +
+          `<td>${fmt(Math.abs(row.change))}</td><td>${fmt(balance)}</td><td>${esc(row.note || '')}</td></tr>`;
+      }).join('');
+      openStatement('كشف حساب اللحوم — ' + supplier.selectedOptions[0].textContent, `
+        <p>شهر المشتريات <b dir="ltr">${monthLabel(loadedMonth)}</b></p>
+        <div class="cards">${stat('مدوّر من الأشهر السابقة', prior)}
+        ${stat('مشتريات الشهر', purchaseSum(purchaseRows))}${stat('المسدّد عن مشتريات الشهر', paymentSum(paymentRows))}
+        ${stat('متبقي الشهر', remaining)}${stat('المتبقي مع المدوّر', balance)}</div>
+        <div class="scroll"><table><thead><tr><th>التاريخ</th><th>الحركة</th><th>التفاصيل</th>
+        <th>المبلغ</th><th>الرصيد</th><th>ملاحظات</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6">ماكو حركات لهذا الشهر.</td></tr>'}</tbody></table></div>`);
+    }
+
     function paint() {
       observer?.disconnect();
       const {purchaseRows: rows, paymentRows, prior, remaining} = meatTotals(records, payments, loadedMonth, supplier.value);
@@ -266,6 +300,7 @@
       ${stat('تسديدات على مشتريات هذا الشهر', paymentSum(paymentRows))}
       ${stat('المتبقي من هذا الشهر فقط', remaining)}
       ${stat('مدوّر الأشهر السابقة (منفصل)', prior)}</div>
+      ${supplier.value ? '<button type="button" id="meatStatement" class="light">كشف حساب المجهّز</button>' : '<p class="muted">اختَر المجهّز حتى يظهر زر كشف الحساب.</p>'}
       <h3>تسديد اللحوم</h3>
       <p class="muted">سجّل دفعة اللحوم هنا فقط. ما تحتاج تضيفها مرة ثانية بالمصروفات أو بحساب المجهّز العام.</p>
       ${options ? `<form id="meatPaymentForm">
@@ -284,6 +319,7 @@
           '<tr><td>' + esc(datefmt(row.date)) + '</td><td>' + esc(row.meatPaymentSupplier) + '</td><td>' + fmt(row.amount) + '</td><td>' + esc(row.method) + '</td></tr>').join('') +
         '</tbody></table></div>' : '<p>ماكو تسديدات لهذا الشهر.</p>'}
       <h3>سجل المشتريات اليومي</h3>` + dailyLedger(rows);
+      if (supplier.value) list.querySelector('#meatStatement').onclick = showStatement;
       bindPaymentForm();
       for (const button of list.querySelectorAll('[data-meat-delete]')) {
         button.onclick = () => deleteReceipt(button);
