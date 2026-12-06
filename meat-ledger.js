@@ -192,6 +192,34 @@
     }
   }
 
+  function bindSupplierShare(form, statement, supplier) {
+    const key = 'awtar-meat-whatsapp:' + session.user.id + ':' + supplier;
+    const input = form.elements.phone;
+    const status = form.querySelector('#meatShareStatus');
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved && whatsappPhone(saved) === saved) input.value = '+' + saved;
+    } catch {
+      status.textContent = 'حفظ رقم الواتساب غير متاح على هذا الجهاز.';
+    }
+    form.onsubmit = event => {
+      event.preventDefault();
+      const value = input.value.normalize('NFKC').replace(/[\s\p{Cf}().-]/gu, '');
+      const phone = /^\+?[0-9٠-٩۰-۹]+$/.test(value) && whatsappPhone(value);
+      if (!phone) {
+        status.textContent = 'أدخل رقم واتساب صحيح.';
+        return;
+      }
+      status.textContent = '';
+      try {
+        localStorage.setItem(key, phone);
+      } catch {
+        status.textContent = 'تعذّر حفظ الرقم على هذا الجهاز. يمكنك إرسال الكشف الآن.';
+      }
+      void shareSupplierImage(statement, phone);
+    };
+  }
+
   function paymentLimit(purchases, payments, choice, date, debtMonth) {
     const buys = purchases.filter(row => matchSupplier(row.supplier, choice) && row.purchase_date.slice(0,7) === debtMonth);
     const paid = payments.filter(row => matchSupplier(row.meatPaymentSupplier, choice) && debtMonthOf(row) === debtMonth);
@@ -459,17 +487,7 @@
         '</tbody></table></div>' : '<p>ماكو تسديدات لهذا الشهر.</p>'}
       <h3>سجل المشتريات اليومي</h3>` + dailyLedger(rows);
       const shareForm = list.querySelector('#meatShareForm');
-      if (shareForm) shareForm.onsubmit = event => {
-        event.preventDefault();
-        const value = shareForm.elements.phone.value.normalize('NFKC').replace(/[\s\p{Cf}().-]/gu, '');
-        const phone = /^\+?[0-9٠-٩۰-۹]+$/.test(value) && whatsappPhone(value);
-        if (!phone) {
-          list.querySelector('#meatShareStatus').textContent = 'أدخل رقم واتساب صحيح.';
-          return;
-        }
-        list.querySelector('#meatShareStatus').textContent = '';
-        void shareSupplierImage(statement, phone);
-      };
+      if (shareForm) bindSupplierShare(shareForm, statement, supplier.value);
       bindPaymentForm();
       for (const button of list.querySelectorAll('[data-meat-delete]')) {
         button.onclick = () => deleteReceipt(button);
