@@ -28,6 +28,41 @@
     return {purchaseRows, paymentRows, prior, remaining: purchaseSum(purchaseRows) - paymentSum(paymentRows)};
   }
 
+  function supplierStatement(name, month, {purchaseRows, paymentRows, prior, remaining}) {
+    const receipts = new Map();
+    for (const row of purchaseRows) {
+      const key = row.receipt_group_id || row.id;
+      if (!receipts.has(key)) receipts.set(key, []);
+      receipts.get(key).push(row);
+    }
+    const purchases = [...receipts.values()].map(lines => {
+      const [row] = lines;
+      const weights = lines.map(line => number.format(line.kg) + ' كغم × ' + fmt(line.price_per_kg));
+      return {
+        date: row.purchase_date,
+        text: 'شراء | ' + weights.join(' + ') + ' | ' + fmt(purchaseSum(lines)) + (row.note ? ' | ' + row.note : '')
+      };
+    });
+    const settlements = paymentRows.map(row => ({
+      date: row.date,
+      text: 'تسديد | ' + fmt(row.amount) + (row.method ? ' | ' + row.method : '')
+    }));
+    const movements = [...purchases, ...settlements].sort((a, b) => a.date.localeCompare(b.date));
+    return [
+      'مطعم وكافيه أوتار',
+      'كشف حساب اللحوم — ' + name,
+      'شهر الدين: ' + monthLabel(month),
+      'مشتريات الشهر: ' + fmt(purchaseSum(purchaseRows)),
+      'المسدّد على مشتريات الشهر: ' + fmt(paymentSum(paymentRows)),
+      'المتبقي من هذا الشهر: ' + fmt(remaining),
+      'مدوّر الأشهر السابقة: ' + fmt(prior),
+      'إجمالي المتبقي حتى الشهر المحدد: ' + fmt(prior + remaining),
+      '',
+      'تفاصيل الحركات:',
+      ...(movements.length ? movements.map(row => datefmt(row.date) + ' | ' + row.text) : ['ماكو حركات لهذا الشهر.'])
+    ].join('\n');
+  }
+
   function paymentLimit(purchases, payments, choice, date, debtMonth) {
     const buys = purchases.filter(row => matchSupplier(row.supplier, choice) && row.purchase_date.slice(0,7) === debtMonth);
     const paid = payments.filter(row => matchSupplier(row.meatPaymentSupplier, choice) && debtMonthOf(row) === debtMonth);
@@ -257,7 +292,9 @@
     }
     function paint() {
       observer?.disconnect();
-      const {purchaseRows: rows, paymentRows, prior, remaining} = meatTotals(records, payments, loadedMonth, supplier.value);
+      const totals = meatTotals(records, payments, loadedMonth, supplier.value);
+      const {purchaseRows: rows, paymentRows, prior, remaining} = totals;
+      const statement = supplier.value ? supplierStatement(supplier.selectedOptions[0].textContent, loadedMonth, totals) : '';
       const options = Array.from(supplier.options).filter(option => option.value).map(option =>
         '<option value="' + esc(option.value) + '"' + (option.value === supplier.value ? ' selected' : '') + '>' + esc(option.textContent) + '</option>').join('');
       list.innerHTML = `<div class="cards" style="margin:14px 0">
@@ -266,6 +303,15 @@
       ${stat('تسديدات على مشتريات هذا الشهر', paymentSum(paymentRows))}
       ${stat('المتبقي من هذا الشهر فقط', remaining)}
       ${stat('مدوّر الأشهر السابقة (منفصل)', prior)}</div>
+      ${statement ? `<details>
+        <summary>كشف حساب المجهّز وإرساله واتساب</summary>
+        <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(statement)}</p>
+        <form id="meatShareForm">
+          <label>رقم واتساب المجهّز<input name="phone" type="tel" dir="ltr" placeholder="07701234567" maxlength="30" required></label>
+          <button type="submit">فتح واتساب المجهّز مع الكشف</button>
+          <p role="status" id="meatShareStatus"></p>
+        </form>
+      </details>` : '<p class="muted">اختَر مجهّزاً حتى تعرض كشف حسابه وترسله بالواتساب.</p>'}
       <h3>تسديد اللحوم</h3>
       <p class="muted">سجّل دفعة اللحوم هنا فقط. ما تحتاج تضيفها مرة ثانية بالمصروفات أو بحساب المجهّز العام.</p>
       ${options ? `<form id="meatPaymentForm">
@@ -284,6 +330,17 @@
           '<tr><td>' + esc(datefmt(row.date)) + '</td><td>' + esc(row.meatPaymentSupplier) + '</td><td>' + fmt(row.amount) + '</td><td>' + esc(row.method) + '</td></tr>').join('') +
         '</tbody></table></div>' : '<p>ماكو تسديدات لهذا الشهر.</p>'}
       <h3>سجل المشتريات اليومي</h3>` + dailyLedger(rows);
+      const shareForm = list.querySelector('#meatShareForm');
+      if (shareForm) shareForm.onsubmit = event => {
+        event.preventDefault();
+        const value = shareForm.elements.phone.value.trim();
+        const phone = /^[+\s0-9٠-٩۰-۹().-]+$/.test(value) && whatsappPhone(value);
+        if (!phone) {
+          list.querySelector('#meatShareStatus').textContent = 'أدخل رقم واتساب صحيح.';
+          return;
+        }
+        window.location.href = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(statement);
+      };
       bindPaymentForm();
       for (const button of list.querySelectorAll('[data-meat-delete]')) {
         button.onclick = () => deleteReceipt(button);
