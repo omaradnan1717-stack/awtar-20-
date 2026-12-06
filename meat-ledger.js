@@ -55,7 +55,7 @@
     };
   }
 
-  async function shareSupplierImage(statement, phone) {
+  async function shareSupplierImage(statement, phone, download = false) {
     try{
       const {month, opening, total, paid, remaining, movements} = statement;
       const canvas=document.createElement('canvas');
@@ -143,6 +143,14 @@
       link.href=url;
       link.download=file.name;
   
+      if (download) {
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        return;
+      }
+
       let copied=false;
       if(navigator.clipboard?.write&&typeof ClipboardItem==='function'){
         try{
@@ -202,6 +210,15 @@
     } catch {
       status.textContent = 'حفظ رقم الواتساب غير متاح على هذا الجهاز.';
     }
+    const call = document.getElementById('meatSupplierCall');
+    const updateCall = () => {
+      const phone = whatsappPhone(input.value);
+      call.hidden = !phone;
+      if (phone) call.href = 'tel:+' + phone;
+    };
+    input.addEventListener('input', updateCall);
+    updateCall();
+    document.getElementById('meatDownload').onclick = () => shareSupplierImage(statement, whatsappPhone(input.value), true);
     form.onsubmit = event => {
       event.preventDefault();
       const value = input.value.normalize('NFKC').replace(/[\s\p{Cf}().-]/gu, '');
@@ -298,7 +315,7 @@
       <img id="meatPreview" alt="معاينة الوصل" style="max-width:100%;max-height:320px" hidden></div>
       <output id="meatTotal" class="notice">مبلغ الشراء ${fmt(0)}</output>
       <button type="submit">حفظ بالآجل</button><p id="meatStatus" role="status"></p></form></section>`;
-    app.innerHTML = entry + report;
+    app.innerHTML = '<div id="meatEntryHome">' + entry + '</div>' + report;
     bindEntry();
     if (owner) bindReport(filters);
   }
@@ -406,6 +423,9 @@
     const year = document.getElementById('meatYear');
     const supplier = document.getElementById('meatSupplier');
     const list = document.getElementById('meatRows');
+    const entryHome = document.getElementById('meatEntryHome');
+    const entry = entryHome.firstElementChild;
+    const entrySupplier = entry.querySelector('[name=supplier]');
     const deleteStatus = document.getElementById('meatDeleteStatus');
     if (filters.selected) {
       [year.value, month.value] = filters.selected.split('-');
@@ -447,8 +467,19 @@
           </details>`;
       }).join('') || '<p>ماكو قيود لهالشهر.</p>';
     }
+    function statementTable(statement) {
+      let balance = statement.opening;
+      const rows = statement.movements.map(row => {
+        balance += (row.kind === 'add' ? 1 : -1) * row.amount;
+        return `<tr><td>${esc(datefmt(row.date))}</td><td>${row.kind === 'add' ? 'شراء بالآجل' : 'تسديد'}</td>
+          <td>${fmt(row.amount)}</td><td>${fmt(balance)}</td><td>${esc(row.note || '')}</td></tr>`;
+      });
+      return rows.length ? `<div class="scroll"><table><thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th>
+        <th>الرصيد</th><th>ملاحظات</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p>ماكو حركات لهالشهر.</p>';
+    }
     function paint() {
       observer?.disconnect();
+      entryHome.append(entry);
       const totals = meatTotals(records, payments, loadedMonth, supplier.value);
       const {purchaseRows: rows, paymentRows, prior, remaining} = totals;
       const statement = supplier.value ? supplierStatement(supplier.selectedOptions[0].textContent, loadedMonth, totals) : '';
@@ -460,15 +491,31 @@
       ${stat('تسديدات على مشتريات هذا الشهر', paymentSum(paymentRows))}
       ${stat('المتبقي من هذا الشهر فقط', remaining)}
       ${stat('مدوّر الأشهر السابقة (منفصل)', prior)}</div>
-      ${statement ? `<details>
-        <summary>كشف حساب المجهّز وإرساله واتساب</summary>
-        <form id="meatShareForm">
-          <label>رقم واتساب المجهّز<input name="phone" type="tel" dir="ltr" placeholder="07701234567" maxlength="30" required></label>
-          <button type="submit">إرسال صورة الكشف عبر واتساب</button>
-          <p role="status" id="meatShareStatus"></p>
-        </form>
-      </details>` : '<p class="muted">اختَر مجهّزاً حتى تعرض كشف حسابه وترسله بالواتساب.</p>'}
-      <h3>تسديد اللحوم</h3>
+      ${statement ? '' : Array.from(supplier.options).filter(option => option.value).map(option => {
+        const account = meatTotals(records, payments, loadedMonth, option.value);
+        return `<button type="button" class="panel light" data-meat-account="${esc(option.value)}"
+          style="display:block;width:100%;text-align:start;margin:8px 0">
+          <strong>${esc(option.textContent)}</strong> · المتبقي ${fmt(account.prior + account.remaining)}
+        </button>`;
+      }).join('')}
+      ${statement ? `<details class="panel" open>
+        <summary><strong>${esc(statement.name)}</strong> · المتبقي ${fmt(statement.remaining)}</summary>
+        <div class="actions" style="margin:12px 0">
+          <form id="meatShareForm">
+            <label>رقم واتساب المجهّز<input name="phone" type="tel" dir="ltr" placeholder="07701234567" maxlength="30" required></label>
+            <p role="status" id="meatShareStatus"></p>
+          </form>
+          <a id="meatSupplierCall" class="btn" hidden>اتصال</a>
+        </div>
+        <div id="meatAccountTotals">
+          <div>مدوّر من الأشهر السابقة · ${fmt(statement.opening)}</div>
+          <div>مشتريات الشهر · ${fmt(statement.total)}</div>
+          <div>تسديدات على مشتريات الشهر · ${fmt(statement.paid)}</div>
+          <div><strong>المتبقي الكلي · ${fmt(statement.remaining)}</strong></div>
+        </div>
+        <label>نوع الحركة<select id="meatMovement"><option value="purchase">شراء بالآجل</option><option value="pay">تسديد</option></select></label>
+        <div id="meatAccountEntry"></div>` : ''}
+      <div id="meatPaymentSection"${statement ? ' hidden' : ''}><h3>تسديد اللحوم</h3>
       <p class="muted">سجّل دفعة اللحوم هنا فقط. ما تحتاج تضيفها مرة ثانية بالمصروفات أو بحساب المجهّز العام.</p>
       ${options ? `<form id="meatPaymentForm">
         <label>المجهّز<select name="paySupplier" required><option value="">اختَر المجهّز</option>${options}</select></label>
@@ -480,6 +527,13 @@
         <p id="meatPayBalance" class="muted"></p>
         <button type="submit">حفظ التسديد وترحيله للمصروفات</button>
         <p id="meatPayStatus" role="status">${esc(filters.message || '')}</p></form>` : '<p>يظهر التسديد بعد تسجيل مشتريات أول مجهّز.</p>'}
+      </div>
+      ${statement ? `${statementTable(statement)}
+        <div class="actions" style="margin:12px 0">
+          <button type="button" class="light" id="meatPrint">طباعة كشف الحساب</button>
+          <button type="submit" form="meatShareForm">إرسال صورة الكشف عبر واتساب</button>
+          <button type="button" class="light" id="meatDownload">تنزيل صورة الكشف</button>
+        </div></details>` : ''}
       <h3>التسديدات على مشتريات هذا الشهر</h3>
       ${paymentRows.length ? '<div class="scroll"><table><thead><tr><th>تاريخ الدفع</th><th>المجهّز</th><th>المبلغ</th><th>الطريقة</th></tr></thead><tbody>' +
         paymentRows.slice().sort((a,b) => b.date.localeCompare(a.date) || b.created - a.created).map(row =>
@@ -487,8 +541,34 @@
         '</tbody></table></div>' : '<p>ماكو تسديدات لهذا الشهر.</p>'}
       <h3>سجل المشتريات اليومي</h3>` + dailyLedger(rows);
       const shareForm = list.querySelector('#meatShareForm');
-      if (shareForm) bindSupplierShare(shareForm, statement, supplier.value);
+      if (shareForm) {
+        bindSupplierShare(shareForm, statement, supplier.value);
+        list.querySelector('#meatAccountEntry').append(entry);
+        entrySupplier.value = statement.name;
+        entrySupplier.readOnly = true;
+        const paymentSection = list.querySelector('#meatPaymentSection');
+        const paySupplier = list.querySelector('[name=paySupplier]');
+        paySupplier.value = supplier.value;
+        paySupplier.closest('label').hidden = true;
+        list.querySelector('#meatMovement').onchange = event => {
+          entry.hidden = event.target.value === 'pay';
+          paymentSection.hidden = !entry.hidden;
+        };
+        list.querySelector('#meatPrint').onclick = () => openStatement('كشف حساب اللحوم — ' + statement.name,
+          '<p>' + esc([shareForm.elements.phone.value, statement.month].filter(Boolean).join(' · ')) + '</p>' +
+          list.querySelector('#meatAccountTotals').outerHTML + statementTable(statement));
+      } else {
+        entrySupplier.readOnly = false;
+      }
+      entry.hidden = false;
       bindPaymentForm();
+      for (const button of list.querySelectorAll('[data-meat-account]')) {
+        button.onclick = () => {
+          supplier.value = button.dataset.meatAccount;
+          supplier.onchange();
+          list.querySelector('details')?.scrollIntoView({block:'start'});
+        };
+      }
       for (const button of list.querySelectorAll('[data-meat-delete]')) {
         button.onclick = () => deleteReceipt(button);
       }
@@ -664,6 +744,7 @@
       const selected = year.valueAsNumber + '-' + month.value;
       const ticket = ++generation;
       observer?.disconnect();
+      entryHome.append(entry);
       list.textContent = 'جارٍ تحديث السجل…';
       try {
         const [year, value] = selected.split('-').map(Number);
