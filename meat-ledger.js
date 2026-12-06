@@ -6,7 +6,11 @@
   const canEnter = () => isAdmin() || (profile?.role === 'employee' && profile.username === employeeName);
   const purchasePrices = [16000, 17000];
   const number = new Intl.NumberFormat('en-US', {maximumFractionDigits: 3});
-  const supplierKey = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const normalizedSupplier = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const renamedSupplier = 'قصابة وعد العارف';
+  const previousSupplierNames = ['أنس الكصاب', 'انس الكصاب'];
+  const supplierName = value => previousSupplierNames.includes(normalizedSupplier(value)) ? renamedSupplier : value;
+  const supplierKey = value => normalizedSupplier(supplierName(value));
   const paymentKind = 'تسديد لحوم';
   const paymentMethods = ['نقدي', 'ماستر كارد'];
   const finance = window.awtarMeatFinance;
@@ -201,11 +205,14 @@
   }
 
   function bindSupplierShare(form, statement, supplier) {
-    const key = 'awtar-meat-whatsapp:' + session.user.id + ':' + supplier;
+    const prefix = 'awtar-meat-whatsapp:' + session.user.id + ':';
+    const key = prefix + supplier;
     const input = form.elements.phone;
     const status = form.querySelector('#meatShareStatus');
     try {
-      const saved = localStorage.getItem(key);
+      const saved = localStorage.getItem(key) || (supplier === supplierKey(renamedSupplier)
+        ? previousSupplierNames.map(name => localStorage.getItem(prefix + normalizedSupplier(name))).find(Boolean)
+        : '');
       if (saved && whatsappPhone(saved) === saved) input.value = '+' + saved;
     } catch {
       status.textContent = 'حفظ رقم الواتساب غير متاح على هذا الجهاز.';
@@ -376,7 +383,7 @@
         return;
       }
       const record = {
-        purchase_date: fields.date.value, supplier: fields.supplier.value.trim(), meat_type: 'لحوم',
+        purchase_date: fields.date.value, supplier: supplierName(fields.supplier.value.trim()), meat_type: 'لحوم',
         note: fields.note.value.trim()
       };
       const fingerprint = JSON.stringify([record, lines, photo]);
@@ -457,7 +464,7 @@
           <div style="padding:0 10px">${[...receipts.values()].map(lines => {
             const [row] = lines;
             return `<article style="padding:12px 0;border-top:1px solid #e4ecea">
-            <h3>${esc(row.supplier || 'بدون اسم مجهّز')}</h3>
+            <h3>${esc(supplierName(row.supplier) || 'بدون اسم مجهّز')}</h3>
             ${lines.map(line => `<p>${number.format(line.kg)} كغم × ${fmt(line.price_per_kg)} · <strong>${fmt(line.total)}</strong></p>`).join('')}
             ${lines.length > 1 ? `<p>مجموع الوصل <strong>${fmt(totalAmount(lines))}</strong></p>` : ''}
             ${row.note ? '<p>' + esc(row.note) + '</p>' : ''}
@@ -537,7 +544,7 @@
       <h3>التسديدات على مشتريات هذا الشهر</h3>
       ${paymentRows.length ? '<div class="scroll"><table><thead><tr><th>تاريخ الدفع</th><th>المجهّز</th><th>المبلغ</th><th>الطريقة</th></tr></thead><tbody>' +
         paymentRows.slice().sort((a,b) => b.date.localeCompare(a.date) || b.created - a.created).map(row =>
-          '<tr><td>' + esc(datefmt(row.date)) + '</td><td>' + esc(row.meatPaymentSupplier) + '</td><td>' + fmt(row.amount) + '</td><td>' + esc(row.method) + '</td></tr>').join('') +
+          '<tr><td>' + esc(datefmt(row.date)) + '</td><td>' + esc(supplierName(row.meatPaymentSupplier)) + '</td><td>' + fmt(row.amount) + '</td><td>' + esc(row.method) + '</td></tr>').join('') +
         '</tbody></table></div>' : '<p>ماكو تسديدات لهذا الشهر.</p>'}
       <h3>سجل المشتريات اليومي</h3>` + dailyLedger(rows);
       const shareForm = list.querySelector('#meatShareForm');
@@ -759,7 +766,7 @@
         payments = paymentsIn(db);
         const names = new Map();
         for (const name of [...result.map(row => row.supplier), ...payments.map(row => row.meatPaymentSupplier)]) {
-          if (supplierKey(name) && !names.has(supplierKey(name))) names.set(supplierKey(name), name);
+          if (supplierKey(name) && !names.has(supplierKey(name))) names.set(supplierKey(name), supplierName(name));
         }
         supplier.replaceChildren(new Option('كل المجهّزين', ''), ...[...names].sort((a,b) => a[1].localeCompare(b[1],'ar')).map(([key,name]) => new Option(name,key)));
         if (names.has(chosenSupplier)) supplier.value = chosenSupplier;
