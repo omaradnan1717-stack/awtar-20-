@@ -321,13 +321,16 @@ function revenueSummary(rows) {
   const all = revenueRows(rows), cash = all.filter(e=>e.method==='نقدي'),
     master = all.filter(e=>e.method==='ماستر كارد'), workers=all.filter(e=>e.method==='ذمم عمال'),
     other = all.filter(e=>!['نقدي','ماستر كارد','ذمم عمال'].includes(e.method));
+  const imadMatchIds = new Set(rows.filter(e=>e.cashierMatch?.custody==='imad')
+    .map(e=>e.cashierMatch.id).filter(Boolean));
+  const imadCash = sum(cash.filter(e=>e.cashierMatch?.custody==='imad'||imadMatchIds.has(e.cashierMatchId)));
   const expenses = rows.filter(e=>e.type==='expense');
   const cashSpent=sum(expenses.filter(e=>e.method==='نقدي'));
   const masterSpent=sum(expenses.filter(e=>e.method==='ماستر كارد'));
-  return '<div class="cards">'+stat('إيراد نقدي',sum(cash))+stat('إيراد ماستر',sum(master))+
+  return '<div class="cards">'+stat('إجمالي الإيراد النقدي',sum(cash))+stat('إيراد نقدي بعهدة عماد',imadCash)+stat('إيراد ماستر',sum(master))+
     stat('فواتير العمال — مبيعات آجلة',sum(workers))+(other.length?stat('إيرادات بطرق أخرى',sum(other)):'')+stat('إجمالي المبيعات والإيرادات — يشمل الآجل',sum(all))+
     stat('المتبقي بعد المصروفات',sum(all)-sum(expenses))+
-    stat('المصروف النقدي',cashSpent)+stat('المتبقي من الإيراد النقدي',sum(cash)-cashSpent)+
+    stat('المصروف النقدي',cashSpent)+stat('المتبقي من الإيراد النقدي خارج عهدة عماد',sum(cash)-imadCash-cashSpent)+
     stat('مصروفات الماستر',masterSpent)+stat('المتبقي من إيراد الماستر',sum(master)-masterSpent)+'</div>'+
     '<div style="margin-top:16px"><h3>مصروفات الفترة</h3>'+expenseCards(expenses)+'</div>';
 
