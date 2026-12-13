@@ -317,20 +317,32 @@ function expenseCards(rows) {
     Object.entries(groups).filter(([key, entries])=>key!=='unknown'||entries.length)
       .map(([key, entries])=>stat(expenseLabels[key],sum(entries))).join('')+'</div>';
 }
-function revenueSummary(rows) {
+function cashCustodyNetToOmar(state, from, to) {
+  const transfers = Array.isArray(state?.cashierCustodyTransfers) ? state.cashierCustodyTransfers : [];
+  return transfers.reduce((net, row) => {
+    if (!row || typeof row.date !== 'string' || row.date < from || row.date > to ||
+        !Number.isSafeInteger(row.amount) || row.amount < 1) return net;
+    if (row.direction === 'imadToOmar') return net + row.amount;
+    if (row.direction === 'omarToImad') return net - row.amount;
+    return net;
+  },0);
+}
+function revenueSummary(rows, from = filterMonth + '-01', to = filterMonth + '-31') {
   const all = revenueRows(rows), cash = all.filter(e=>e.method==='نقدي'),
     master = all.filter(e=>e.method==='ماستر كارد'), workers=all.filter(e=>e.method==='ذمم عمال'),
     other = all.filter(e=>!['نقدي','ماستر كارد','ذمم عمال'].includes(e.method));
   const imadMatchIds = new Set(rows.filter(e=>e.cashierMatch?.custody==='imad')
     .map(e=>e.cashierMatch.id).filter(Boolean));
   const imadCash = sum(cash.filter(e=>e.cashierMatch?.custody==='imad'||imadMatchIds.has(e.cashierMatchId)));
+  const netCustodyToOmar = cashCustodyNetToOmar(db,from,to);
   const expenses = rows.filter(e=>e.type==='expense');
   const cashSpent=sum(expenses.filter(e=>e.method==='نقدي'));
   const masterSpent=sum(expenses.filter(e=>e.method==='ماستر كارد'));
   return '<div class="cards">'+stat('إجمالي الإيراد النقدي',sum(cash))+stat('إيراد نقدي بعهدة عماد',imadCash)+stat('إيراد ماستر',sum(master))+
     stat('فواتير العمال — مبيعات آجلة',sum(workers))+(other.length?stat('إيرادات بطرق أخرى',sum(other)):'')+stat('إجمالي المبيعات والإيرادات — يشمل الآجل',sum(all))+
     stat('المتبقي بعد المصروفات',sum(all)-sum(expenses))+
-    stat('المصروف النقدي',cashSpent)+stat('المتبقي من الإيراد النقدي خارج عهدة عماد',sum(cash)-imadCash-cashSpent)+
+    stat('المصروف النقدي',cashSpent)+stat('صافي تحويل العهدة لعمر (ليس إيراداً)',netCustodyToOmar)+
+    stat('متبقي نقد الفترة خارج عهدة عماد بعد التحويلات',sum(cash)-imadCash-cashSpent+netCustodyToOmar)+
     stat('مصروفات الماستر',masterSpent)+stat('المتبقي من إيراد الماستر',sum(master)-masterSpent)+'</div>'+
     '<div style="margin-top:16px"><h3>مصروفات الفترة</h3>'+expenseCards(expenses)+'</div>';
 
@@ -347,7 +359,7 @@ ledger = function(type) {
     groups.map(([title,method])=>`<section class="panel"><h2>إضافة ${title}</h2><form${method==='ماستر كارد'?' id="master-income-form"':''} onsubmit="addEntry(event,'income')">${dateField.replace(/value="[^"]*"/,`value="${today()}"`)}${moneyField}<input type="hidden" name="method" value="${method}"><div><label>التصنيف</label><select name="category">${['مبيعات المطعم','مبيعات الكافيه','توصيل','إيراد آخر'].map(c=>`<option>${c}</option>`).join('')}</select></div>${noteField}<button>حفظ ${title}</button></form></section><section class="panel"><div class="topline"><h2>سجل ${title}</h2><b>${fmt(sum(all.filter(e=>e.method===method)))}</b></div>${dailyLedgerTable(all.filter(e=>e.method===method))}</section>`).join('')+
     (workers.length?'<section class="panel"><h2>فواتير العمال — مبيعات آجلة</h2>'+dailyLedgerTable(workers)+'</section>':'')+
     (other.length?'<section class="panel"><h2>إيرادات بطرق أخرى</h2>'+dailyLedgerTable(other)+'</section>':'')+
-    '<p class="notice">المتبقي يُحسب بعد طرح المصروفات المسجّلة لنفس الفترة وبحسب طريقة الدفع. هذا المتبقي لا يشمل الرصيد السابق أو تحويل عهدة الصرف. فواتير العمال تدخل بإجمالي المبيعات، ولا تزيد النقدي أو الماستر. إضافتها للعمال واستقطاعها من الرواتب يتم يدوياً. الماستر يدخل بإجمالي الإيرادات، ولا يدخل برصيد الصندوق النقدي. إيرادات مطابقة الكاشير تظهر تلقائياً هنا؛ لا تسجّلها مرة ثانية.</p>';
+    '<p class="notice">المتبقي يُحسب بعد طرح المصروفات المسجّلة لنفس الفترة وبحسب طريقة الدفع. متبقي نقد الفترة يشمل تحويلات عمر وعماد لنفس الفترة، ولا يشمل الرصيد السابق أو تحويل عهدة الصرف اليومية. فواتير العمال تدخل بإجمالي المبيعات، ولا تزيد النقدي أو الماستر. إضافتها للعمال واستقطاعها من الرواتب يتم يدوياً. الماستر يدخل بإجمالي الإيرادات، ولا يدخل برصيد الصندوق النقدي. إيرادات مطابقة الكاشير تظهر تلقائياً هنا؛ لا تسجّلها مرة ثانية.</p>';
 };
 const homeBeforeRevenueSplit=home;
 home=function(){return homeBeforeRevenueSplit()+'<section class="panel" style="margin-top:14px"><h2>تفصيل إيرادات الشهر</h2>'+revenueSummary(db.entries.filter(e=>e.date.startsWith(filterMonth)))+'</section>';};
@@ -356,7 +368,7 @@ showReport=function(){
   showReportBeforeRevenueSplit();
   const from=document.getElementById('from').value,to=document.getElementById('to').value;
   if(from>to)return;
-  document.getElementById('reportResult').insertAdjacentHTML('beforeend','<h3>تفصيل الإيرادات للفترة</h3>'+revenueSummary(db.entries.filter(e=>e.date>=from&&e.date<=to)));
+  document.getElementById('reportResult').insertAdjacentHTML('beforeend','<h3>تفصيل الإيرادات للفترة</h3>'+revenueSummary(db.entries.filter(e=>e.date>=from&&e.date<=to),from,to));
 };
 const printLedgerBeforeRevenueSplit=printLedger;
 printLedger=function(type){
@@ -591,7 +603,7 @@ render=function(){if(['partners','customers'].includes(tab)&&profile?.role==='ad
 }oldRender();};
 const oldGo=go;go=function(t){if(t!==tab){selectedAccount=null;accountQuery='';accountMonth='';}return oldGo(t);};
 const oldRevenueRows=revenueRows;revenueRows=function(rows){return oldRevenueRows(rows.filter(e=>!e.accountTransfer));};
-const oldSummary=revenueSummary;revenueSummary=function(rows){return oldSummary(rows.filter(e=>!e.accountTransfer));};
+const oldSummary=revenueSummary;revenueSummary=function(rows,...range){return oldSummary(rows.filter(e=>!e.accountTransfer),...range);};
 const oldLedger=ledger;ledger=function(type){const all=db.entries;db.entries=all.filter(e=>!e.accountTransfer);try{return oldLedger(type);}finally{db.entries=all;}};
 const oldExport=exportCSV;exportCSV=function(){const all=db.entries;db.entries=all.filter(e=>!e.accountTransfer);try{return oldExport.apply(this,arguments);}finally{db.entries=all;}};
 const oldReport=showReport;showReport=function(){const all=db.entries;db.entries=all.filter(e=>!e.accountTransfer);try{return oldReport();}finally{db.entries=all;}};
