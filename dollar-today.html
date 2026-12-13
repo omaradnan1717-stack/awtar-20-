@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#102a2b">
+<title>دولار اليوم | صرفيات أوتار</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f6f4;color:#193633;font-family:system-ui,-apple-system,sans-serif;line-height:1.6}
+header{background:#102a2b;color:#fff;padding:1.3rem 1rem}header div,main{max-width:740px;margin:auto}header a{color:#e4eee9}
+h1{font-size:1.7rem;margin:.4rem 0 0}h2{font-size:1.2rem;margin:0}
+main{padding:1rem}section{background:#fff;padding:1.15rem;border-radius:1rem;margin-bottom:.9rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:.75rem;margin:1rem 0}
+.card{background:#eaf3f0;border-radius:.7rem;padding:.8rem}.card strong{display:block;font-size:clamp(1.45rem,5vw,2.05rem);font-variant-numeric:tabular-nums}
+.muted{color:#49655f}.notice{background:#fff5e3;color:#674d20;border-radius:.6rem;padding:.55rem .75rem}
+a{color:#116555}button{font:inherit;background:#17685c;color:white;border:0;border-radius:.6rem;padding:.65rem .95rem;cursor:pointer}button:disabled{opacity:.6}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:.8rem}time{font-variant-numeric:tabular-nums}
+</style>
+</head><body>
+<header><div><a href="./">رجوع إلى صرفيات أوتار</a><h1>دولار اليوم</h1></div></header>
+<main>
+<section aria-labelledby="market">
+<h2 id="market">سعر السوق الموازي في بغداد</h2>
+<div class="muted">دينار عراقي لكل ١٠٠ دولار أميركي</div>
+<div class="cards">
+<div class="card">تشتري الدولار من السوق<strong><bdi id="buy">—</bdi></strong></div>
+<div class="card">تبيع الدولار للسوق<strong><bdi id="sell">—</bdi></strong></div>
+</div>
+<p><span>وقت السعر بتوقيت بغداد: </span><time id="observed">—</time></p>
+<p id="status" aria-live="polite" role="status" class="notice">جارٍ جلب آخر سعر منشور…</p>
+<div class="actions"><button id="refresh" type="button">تحديث الآن</button><a href="https://iraqsm.com/fx" rel="noreferrer" target="_blank">المصدر: IQWealth</a></div>
+<p class="muted">تفحص الصفحة السعر تلقائياً كل ١٥ دقيقة وهي مفتوحة. المصدر قد يتأخر عن السوق؛ الوقت أعلاه هو وقت التسعيرة، مو وقت فتح الصفحة.</p>
+</section>
+<section><h2>صلاح الدين / تكريت</h2>
+<p>الرقم المعروض أعلاه لبغداد. إذا تصرّف بتكريت، شيّك <a href="https://pashadollar.com/dollar/salahuddin" rel="noreferrer" target="_blank">آخر تسعيرة منشورة لصلاح الدين</a> وقارنها بسعر الصرّاف.</p>
+<p class="muted">الصفحة للاطّلاع فقط. ما تغيّر أي قيد أو رصيد.</p></section>
+</main>
+<script>
+'use strict';
+(() => {
+  const url = 'https://iraqsm.com/data/fx.json', key = 'awtar-public-baghdad-fx-v1';
+  const $ = id => document.getElementById(id);
+  const number = new Intl.NumberFormat('en-US');
+  const time = new Intl.DateTimeFormat('ar-IQ-u-nu-latn', {timeZone:'Asia/Baghdad',dateStyle:'medium',timeStyle:'short'});
+  const day = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'});
+  let last = null, active = false, tried = 0;
+  function normalize(payload) {
+    if (payload?.kind !== 'fx' || payload?.unit !== 'IQD per 1 USD') throw Error('Invalid feed');
+    const p=payload.parallel;
+    if (!p || typeof p.publishedAt !== 'string' || !Number.isFinite(p.buy) || !Number.isFinite(p.sell)
+        || p.buy < 500 || p.sell < p.buy || p.sell > 10000) throw Error('Invalid market rate');
+    const stamp=Date.parse(p.publishedAt);
+    if (!Number.isFinite(stamp)||stamp>Date.now()+5*60000) throw Error('Invalid observation time');
+    return {forYouToBuy:Math.round(p.sell*100),forYouToSell:Math.round(p.buy*100),stamp,stale:p.stale===true};
+  }
+  function draw(q, failed = false) {
+    $('buy').textContent = number.format(q.forYouToBuy);
+    $('sell').textContent = number.format(q.forYouToSell);
+    $('observed').dateTime = new Date(q.stamp).toISOString();
+    $('observed').textContent = time.format(q.stamp);
+    const old = day.format(q.stamp) !== day.format(Date.now()) || q.stale;
+    const status = $('status');
+    status.hidden = !old && !failed;
+    status.textContent = failed ? 'ما قدرنا نجيب تسعيرة أحدث. المعروض آخر سعر متوفر، مو تأكيد لسعر هسه.'
+      : old ? 'المعروض آخر سعر منشور. ماكو تسعيرة أحدث متوفرة من المصدر.' : '';
+  }
+  try {
+    const previous = JSON.parse(localStorage.getItem(key) || 'null');
+    if (previous) last = normalize(previous);
+  } catch (_) {}
+  if (last) draw(last);
+  async function refresh() {
+    if (active) return;
+    active = $('refresh').disabled = true; tried = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),10000);
+    try {
+      const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-cache',signal:controller.signal});
+      if (!r.ok) throw Error('Rate unavailable');
+      const payload=await r.json();
+      const next=normalize(payload);
+      if (last && next.stamp < last.stamp) {draw(last,true);return;}
+      last=next;
+      draw(last);
+      try {localStorage.setItem(key,JSON.stringify(payload));} catch (_) {}
+    } catch (_) {
+      if (last) draw(last,true);
+      else {$('status').hidden=false;$('status').textContent='تعذّر تحميل السعر. جرّب «تحديث الآن» أو افتح المصدر.';}
+    } finally {clearTimeout(timer);active=$('refresh').disabled=false;}
+  }
+  $('refresh').onclick=refresh;
+  refresh();
+  setInterval(()=>{if (!document.hidden) refresh();},15*60*1000);
+  document.addEventListener('visibilitychange',()=>{if (!document.hidden && Date.now()-tried>=15*60*1000) refresh();});
+})();
+</script>
+</body></html>

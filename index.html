@@ -1348,4 +1348,21 @@ document.addEventListener('change',async event=>{
 </script>
 <script src="daily-expense-correction.js?v=1"></script>
 <script src="custody-transfers.js?v=20261213-2"></script>
+<script>
+(() => {
+  const renderBeforeDollar = render;
+  render = function () {
+    const result = renderBeforeDollar.apply(this, arguments);
+    if (profile?.role === 'admin' && !nav.querySelector('[data-dollar-today]')) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.dollarToday = '';
+      button.textContent = 'دولار اليوم';
+      button.onclick = () => { location.href = './dollar-today.html'; };
+      nav.append(button);
+    }
+    return result;
+  };
+})();
+</script>
 </body></html>
