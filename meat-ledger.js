@@ -5,7 +5,14 @@
   const isAdmin = () => profile?.role === 'admin';
   const canEnter = () => isAdmin() || (profile?.role === 'employee' && profile.username === employeeName);
   const purchasePrices = [16000, 17000];
+  const productName = price => Number(price) === 16000 ? 'شحم' : Number(price) === 17000 ? 'لحم' : 'غير مصنّف';
   const number = new Intl.NumberFormat('en-US', {maximumFractionDigits: 3});
+  function weightBreakdown(rows) {
+    const grams = {'لحم': 0, 'شحم': 0, 'غير مصنّف': 0};
+    for (const row of rows) grams[productName(row.price_per_kg)] += Math.round(Number(row.kg) * 1000);
+    return Object.entries(grams).filter(([name, weight]) => name !== 'غير مصنّف' || weight)
+      .map(([name, weight]) => ({name, text: name + ': ' + number.format(weight / 1000) + ' كغم'}));
+  }
   const normalizedSupplier = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
   const renamedSupplier = 'قصابة وعد العارف';
   const previousSupplierNames = ['أنس الكصاب', 'انس الكصاب'];
@@ -43,7 +50,7 @@
       date: lines[0].purchase_date,
       kind: 'add',
       amount: purchaseSum(lines),
-      note: [lines[0].note, ...lines.map(line => number.format(line.kg) + ' كغم × ' + fmt(line.price_per_kg))]
+      note: [lines[0].note, ...lines.map(line => productName(line.price_per_kg) + ': ' + number.format(line.kg) + ' كغم × ' + fmt(line.price_per_kg))]
         .filter(Boolean).join(' | ')
     }));
     const settlements = paymentRows.map(row => ({
@@ -55,6 +62,7 @@
     return {
       name, month: monthLabel(month), opening: prior, total: purchaseSum(purchaseRows),
       paid: paymentSum(paymentRows), remaining: prior + remaining,
+      weights: weightBreakdown(purchaseRows),
       movements: [...purchases, ...settlements].sort((a, b) => a.date.localeCompare(b.date))
     };
   }
@@ -80,7 +88,7 @@
         if(line)lines.push(line);
         return {movement:m,lines,height:Math.max(58,lines.length*25+18)};
       });
-      const height=452+(rows.length?rows.reduce((n,r)=>n+r.height,0):58);
+      const height=504+(rows.length?rows.reduce((n,r)=>n+r.height,0):58);
       canvas.width=1080;
       canvas.height=height;
       ctx.direction='rtl';
@@ -118,6 +126,7 @@
         text(fmt(amount),x+slot-40,310,slot-56,33,true);
       });
   
+      text(statement.weights.map(weight => weight.text).join('  ·  '),1016,374,952,26,true);
       const columns=[
         ['التاريخ',1000,158],
         ['الحركة',820,135],
@@ -125,9 +134,9 @@
         ['الرصيد',445,210],
         ['ملاحظات',228,167]
       ];
-      fill('#e8f1ef',60,364,956,58);
-      columns.forEach(([label,x,width])=>text(label,x,393,width,25,true));
-      let y=422,running=opening;
+      fill('#e8f1ef',60,416,956,58);
+      columns.forEach(([label,x,width])=>text(label,x,445,width,25,true));
+      let y=474,running=opening;
       if(!rows.length)text('لا توجد حركات',1000,y+29,925,24);
       rows.forEach(({movement:m,lines,height:rowHeight},i)=>{
         running+=(m.kind==='add'?1:-1)*m.amount;
@@ -311,8 +320,8 @@
       <form id="meatForm">
       <label>تاريخ الشراء<input name="date" type="date" value="${today()}" required></label>
       <label>المجهّز<input name="supplier" maxlength="100" required></label>
-      <fieldset><legend>وزن اللحوم حسب سعر الكيلو</legend>
-      ${purchasePrices.map(price => `<label>${fmt(price)} للكيلو<input name="kg${price}" type="number" min=".001" max="10000" step=".001" inputmode="decimal" placeholder="الوزن بالكغم"></label>`).join('')}
+      <fieldset><legend>وزن اللحم والشحم (كغم)</legend>
+      ${[...purchasePrices].reverse().map(price => `<label>${productName(price)} · ${fmt(price)} للكيلو<input name="kg${price}" type="number" min=".001" max="10000" step=".001" inputmode="decimal" placeholder="الوزن بالكغم"></label>`).join('')}
       </fieldset>
       <label>رقم الوصل أو ملاحظة<input name="note" maxlength="300"></label>
       <div><div class="actions"><button type="button" id="meatScan">سكنر الوصل</button><button type="button" id="meatPick">اختيار صورة</button><button type="button" id="meatRemove" hidden>إزالة الصورة</button></div>
@@ -440,7 +449,6 @@
     let records = [], payments = [], generation = 0, observer, loadedMonth = '', sending = false;
     let chosenSupplier = filters.supplier || '';
     const openDays = new Map();
-    const totalKg = rows => rows.reduce((total, row) => total + Math.round(Number(row.kg) * 1000), 0) / 1000;
     const totalAmount = purchaseSum;
     function dailyLedger(rows) {
       const currentDay = today();
@@ -460,12 +468,12 @@
         }
         return `<details class="daily-ledger-day" data-meat-day="${esc(day)}"${(openDays.get(day) ?? day === currentDay) ? ' open' : ''}>
           <summary><strong>${day === currentDay ? 'اليوم · ' : ''}${esc(datefmt(day))}</strong>
-          <span style="display:inline-flex;flex-wrap:wrap;gap:4px 10px"><span>${number.format(totalKg(purchases))} كغم</span><span>${fmt(totalAmount(purchases))}</span></span></summary>
+          <span style="display:inline-flex;flex-wrap:wrap;gap:4px 10px">${weightBreakdown(purchases).map(weight => `<span>${esc(weight.text)}</span>`).join('')}<span>${fmt(totalAmount(purchases))}</span></span></summary>
           <div style="padding:0 10px">${[...receipts.values()].map(lines => {
             const [row] = lines;
             return `<article style="padding:12px 0;border-top:1px solid #e4ecea">
             <h3>${esc(supplierName(row.supplier) || 'بدون اسم مجهّز')}</h3>
-            ${lines.map(line => `<p>${number.format(line.kg)} كغم × ${fmt(line.price_per_kg)} · <strong>${fmt(line.total)}</strong></p>`).join('')}
+            ${lines.map(line => `<p>${productName(line.price_per_kg)}: ${number.format(line.kg)} كغم × ${fmt(line.price_per_kg)} · <strong>${fmt(line.total)}</strong></p>`).join('')}
             ${lines.length > 1 ? `<p>مجموع الوصل <strong>${fmt(totalAmount(lines))}</strong></p>` : ''}
             ${row.note ? '<p>' + esc(row.note) + '</p>' : ''}
             <div data-meat-receipt="${esc(row.id)}">جارٍ تحميل صورة الوصل…</div>
@@ -493,7 +501,7 @@
       const options = Array.from(supplier.options).filter(option => option.value).map(option =>
         '<option value="' + esc(option.value) + '"' + (option.value === supplier.value ? ' selected' : '') + '>' + esc(option.textContent) + '</option>').join('');
       list.innerHTML = `<div class="cards" style="margin:14px 0">
-      <div class="stat">إجمالي الوزن<b>${number.format(totalKg(rows))} كغم</b></div>
+      ${weightBreakdown(rows).map(weight => `<div class="stat"><b>${esc(weight.text)}</b></div>`).join('')}
       ${stat('مشتريات الشهر بالآجل', totalAmount(rows))}
       ${stat('تسديدات على مشتريات هذا الشهر', paymentSum(paymentRows))}
       ${stat('المتبقي من هذا الشهر فقط', remaining)}
@@ -515,6 +523,7 @@
           <a id="meatSupplierCall" class="btn" hidden>اتصال</a>
         </div>
         <div id="meatAccountTotals">
+          <div>${statement.weights.map(weight => esc(weight.text)).join(' · ')}</div>
           <div>مدوّر من الأشهر السابقة · ${fmt(statement.opening)}</div>
           <div>مشتريات الشهر · ${fmt(statement.total)}</div>
           <div>تسديدات على مشتريات الشهر · ${fmt(statement.paid)}</div>
