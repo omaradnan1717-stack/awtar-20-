@@ -31,8 +31,17 @@ a{color:#116555}button{font:inherit;background:#17685c;color:white;border:0;bord
 <div class="actions"><button id="refresh" type="button">تحديث الآن</button><a href="https://iraqsm.com/fx" rel="noreferrer" target="_blank">المصدر: IQWealth</a></div>
 <p class="muted">تفحص الصفحة السعر تلقائياً كل ١٥ دقيقة وهي مفتوحة. المصدر قد يتأخر عن السوق؛ الوقت أعلاه هو وقت التسعيرة، مو وقت فتح الصفحة.</p>
 </section>
+<section aria-labelledby="erbil-market">
+<h2 id="erbil-market">سعر السوق الموازي في أربيل</h2>
+<div class="muted">دينار عراقي لكل ١٠٠ دولار أميركي</div>
+<div class="cards"><div class="card">سعر البيع المنشور (تشتري من الصيرفة)<strong><bdi id="erbil-buy">—</bdi></strong></div></div>
+<p>وقت السعر بتوقيت بغداد: <time id="erbil-observed">—</time></p>
+<p id="erbil-status" aria-live="polite" role="status" class="notice">جارٍ جلب آخر سعر منشور لأربيل…</p>
+<div class="actions"><button id="erbil-refresh" type="button">تحديث أربيل الآن</button><a href="https://iqdrates.com/" rel="noreferrer" target="_blank">المصدر: IQ Xchange</a><a href="https://pashadollar.com/dollar/erbil" rel="noreferrer" target="_blank">شراء وبيع أربيل عند المصدر الآخر</a></div>
+<p class="muted">السعر الآلي لأربيل هو سعر البيع المنشور فقط. تفحص الصفحة التحديث كل ١٥ دقيقة وهي مفتوحة.</p>
+</section>
 <section><h2>صلاح الدين / تكريت</h2>
-<p>الرقم المعروض أعلاه لبغداد. إذا تصرّف بتكريت، شيّك <a href="https://pashadollar.com/dollar/salahuddin" rel="noreferrer" target="_blank">آخر تسعيرة منشورة لصلاح الدين</a> وقارنها بسعر الصرّاف.</p>
+<p>الأسعار أعلاه تخص بغداد وأربيل فقط. إذا تصرّف بتكريت، شيّك <a href="https://pashadollar.com/dollar/salahuddin" rel="noreferrer" target="_blank">آخر تسعيرة منشورة لصلاح الدين</a> وقارنها بسعر الصرّاف.</p>
 <p class="muted">الصفحة للاطّلاع فقط. ما تغيّر أي قيد أو رصيد.</p></section>
 </main>
 <script>
@@ -92,6 +101,63 @@ a{color:#116555}button{font:inherit;background:#17685c;color:white;border:0;bord
   refresh();
   setInterval(()=>{if (!document.hidden) refresh();},15*60*1000);
   document.addEventListener('visibilitychange',()=>{if (!document.hidden && Date.now()-tried>=15*60*1000) refresh();});
+})();
+</script>
+<script>
+'use strict';
+(() => {
+  const url = 'https://iqdrates.com/commodities?kind=city', key = 'awtar-public-erbil-fx-v1';
+  const $ = id => document.getElementById('erbil-' + id);
+  const number = new Intl.NumberFormat('en-US');
+  const time = new Intl.DateTimeFormat('ar-IQ-u-nu-latn',{timeZone:'Asia/Baghdad',dateStyle:'medium',timeStyle:'short'});
+  const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'});
+  let last = null, active = false, tried = 0;
+  function normalize(row) {
+    if (row?.key !== 'usd_iqd_erbil' || row.geo_code !== 'IQG11' || row.kind !== 'city'
+        || row.base !== 'USD' || row.quote !== 'IQD' || row.side !== 'sell' || row.unit !== 'per_100_usd'
+        || !Number.isSafeInteger(row.value) || row.value < 50000 || row.value > 1000000
+        || typeof row.value_at !== 'string') throw Error('Invalid Erbil quote');
+    const stamp=Date.parse(row.value_at);
+    if (!Number.isFinite(stamp)||stamp>Date.now()+5*60000) throw Error('Invalid observation time');
+    return {value:row.value, stamp, closed:row.market_closed===true};
+  }
+  function draw(q, failed = false) {
+    $('buy').textContent = number.format(q.value);
+    $('observed').dateTime = new Date(q.stamp).toISOString();
+    $('observed').textContent = time.format(q.stamp);
+    const old = day.format(q.stamp) !== day.format(Date.now()) || q.closed;
+    const status=$('status');
+    status.hidden = !old && !failed;
+    status.textContent = failed ? 'ما قدرنا نجيب سعر أحدث لأربيل. المعروض آخر سعر متوفر.'
+      : old ? 'المعروض آخر سعر منشور لأربيل، مو تحديث جديد.' : '';
+  }
+  try {
+    const previous=JSON.parse(localStorage.getItem(key)||'null');
+    if(previous) last=normalize(previous);
+  } catch (_) {}
+  if(last) draw(last);
+  async function refresh() {
+    if(active) return;
+    active=$('refresh').disabled=true;tried=Date.now();
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),10000);
+    try {
+      const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-cache',signal:controller.signal});
+      if(!r.ok) throw Error('Rate unavailable');
+      const data=await r.json();
+      const row=Array.isArray(data.series)?data.series.find(row=>row?.key==='usd_iqd_erbil'):null;
+      const next=normalize(row);
+      if(last && next.stamp<last.stamp) {draw(last,true);return;}
+      last=next;draw(last);
+      try {localStorage.setItem(key,JSON.stringify(row));} catch (_) {}
+    } catch (_) {
+      if(last) draw(last,true);
+      else {$('status').hidden=false;$('status').textContent='تعذّر تحميل سعر أربيل. جرّب التحديث أو افتح رابط المصدر.';}
+    } finally {clearTimeout(timer);active=$('refresh').disabled=false;}
+  }
+  $('refresh').onclick=refresh;
+  refresh();
+  setInterval(()=>{if(!document.hidden) refresh();},15*60*1000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden && Date.now()-tried>=15*60*1000) refresh();});
 })();
 </script>
 </body></html>
