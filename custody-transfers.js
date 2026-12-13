@@ -3,6 +3,7 @@
   const field = 'cashierCustodyTransfers';
   const names = Object.freeze({omar:'عمر', imad:'عماد'});
   const direction = Object.freeze({omarToImad:['omar','imad'], imadToOmar:['imad','omar']});
+  const finance = window.awtarMeatFinance;
   let pending = null, working = false;
   const isAdmin = () => profile?.role === 'admin';
   const savedTransfers = state => Array.isArray(state[field]) ? state[field] : [];
@@ -64,7 +65,7 @@
   };
   async function submit(event, form, month) {
     event.preventDefault();
-    if (!isAdmin() || working || accountBusy || monthPendingSave || !form.reportValidity()) return;
+    if (!isAdmin() || working || monthPendingSave || !form.reportValidity()) return;
     const status = document.getElementById('awtarCustodyResult');
     const button = form.querySelector('[type=submit]');
     const uid = session?.user?.id;
@@ -92,9 +93,10 @@
     working = button.disabled = true;
     status.textContent = 'جارٍ التحقق من العهدة…';
     try {
+      if (!finance?.ensureDate || !finance?.commitAccounts) throw Error('تعذّر تحميل خدمة الحفظ. حدّث الصفحة وجرب مرة ثانية.');
       await refreshAdmin();
       if (!liveForm()) return;
-      ensureDate(date);
+      finance.ensureDate(date);
       if (monthLocked(month)) throw Error('الشهر مقفول.');
       if (pending && savedTransfers(db).some(r=>r?.id===pending.row.id)) {
         pending = null;
@@ -122,7 +124,7 @@
       next[field] = [...savedTransfers(next),attempt.row];
       status.textContent = 'جارٍ حفظ تحويل العهدة…';
       try {
-        await commitAccounts(next);
+        await finance.commitAccounts(next);
       } catch (error) {
         if (!active()) return;
         try { await refreshAdmin(); } catch (_) {}
