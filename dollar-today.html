@@ -53,6 +53,19 @@ a{color:#116555}button{font:inherit;background:#17685c;color:white;border:0;bord
 </div>
 <p class="muted">تشيّك الصفحة على تحديث بغداد وأربيل كل ١٥ دقيقة وهي مفتوحة. الوقت المعروض هو وقت التسعيرة، مو وقت فتح الصفحة.</p>
 </section>
+<section aria-labelledby="iraq-gold">
+<h2 id="iraq-gold">أسعار الذهب في العراق</h2>
+<p class="muted">بالدينار العراقي. المثقال ٥ غرامات. أسعار الجدول استرشادية قبل أجور الصياغة.</p>
+<div style="overflow:auto"><table style="width:100%;text-align:right;border-collapse:collapse"><thead><tr><th scope="col">العيار</th><th scope="col">الغرام</th><th scope="col">المثقال</th></tr></thead><tbody id="gold-rows"><tr><td colspan="3">جارٍ التحميل…</td></tr></tbody></table></div>
+<p>تاريخ التسعيرة: <time id="gold-observed">—</time></p>
+<div id="gold-shops" class="market-sub" hidden>
+<h3>بيع مثقال عيار ٢١ في محال الصاغة ببغداد</h3>
+<p id="gold-shop-values"></p>
+<p class="muted">وقت النشرة بتوقيت بغداد: <time id="gold-shop-observed">—</time></p>
+</div>
+<p id="gold-status" class="notice" role="status" aria-live="polite">جارٍ جلب أسعار الذهب…</p>
+<div class="actions"><button id="gold-refresh" type="button">تحديث الذهب الآن</button><a href="https://iraqsm.com/gold" rel="noreferrer" target="_blank">المصدر: IQWealth</a></div>
+</section>
 <section><h2>صلاح الدين / تكريت</h2>
 <p>الأسعار أعلاه تخص بغداد وأربيل فقط. إذا تصرّف بتكريت، شيّك <a href="https://pashadollar.com/dollar/salahuddin" rel="noreferrer" target="_blank">آخر تسعيرة منشورة لصلاح الدين</a> وقارنها بسعر الصرّاف.</p>
 <p class="muted">الصفحة للاطّلاع فقط. ما تغيّر أي قيد أو رصيد.</p></section>
@@ -171,6 +184,81 @@ a{color:#116555}button{font:inherit;background:#17685c;color:white;border:0;bord
   refresh();
   setInterval(()=>{if(!document.hidden) refresh();},15*60*1000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden && Date.now()-tried>=15*60*1000) refresh();});
+})();
+</script>
+<script>
+'use strict';
+(() => {
+  const url = 'https://iraqsm.com/data/gold.json', key = 'awtar-public-gold-iq-v1';
+  const $ = id => document.getElementById(id);
+  const karats = [21,24,22,18];
+  const prices = new Intl.NumberFormat('en-IQ');
+  const clock = new Intl.DateTimeFormat('ar-IQ',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit',hour:'numeric',minute:'2-digit',hour12:true});
+  const cal = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'});
+  const ymd = d => { const p = Object.fromEntries(cal.formatToParts(d).map(x=>[x.type,x.value])); return p.year+'-'+p.month+'-'+p.day; };
+  const amount = n => typeof n==='number' && Number.isSafeInteger(n) && n>0;
+  const range = r => r && amount(r.low) && amount(r.high) && r.low<=r.high;
+  let last = null, pending = false;
+  function validate(data) {
+    const date = String(data?.asOf ?? '').replaceAll('/','-');
+    if(data?.kind!=='gold' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date>ymd(new Date()) || !Array.isArray(data.gramByCarat)) throw Error('Invalid gold date or series');
+    const rows = karats.map(k=>data.gramByCarat.find(row=>row?.karat===k));
+    if(rows.some(row=>!row || !amount(row.iqd) || !amount(row.mithqalIqd))) throw Error('Invalid gold quote');
+    const shops = data.iraqi?.shops, localDate = new Date(data.iraqi?.publishedAt ?? '');
+    const local = data.iraqi?.unit==='IQD per mithqal' && range(shops?.gulf) && range(shops?.iraqi) &&
+      Number.isFinite(+localDate) && +localDate<=Date.now()+300000 && ymd(localDate)===ymd(new Date()) ? {shops,localDate}:null;
+    return {date, rows, local};
+  }
+  function show(q, offline) {
+    const rows = q.rows.map(r=>{
+      const tr=document.createElement('tr');
+      [String(r.karat), prices.format(r.iqd), prices.format(r.mithqalIqd)].forEach((v,i)=>{
+        const td=document.createElement(i===0?'th':'td');
+        if(i===0)td.scope='row';
+        td.style.cssText='border-bottom:1px solid #d4e4df;padding:.55rem .3rem';
+        td.textContent=v;
+        tr.append(td);
+      });
+      return tr;
+    });
+    $('gold-rows').replaceChildren(...rows);
+    $('gold-observed').dateTime=q.date;
+    $('gold-observed').textContent=q.date.split('-').reverse().join('/');
+    $('gold-shops').hidden=!q.local;
+    if(q.local){
+      const fmt=r=>prices.format(r.low)+' إلى '+prices.format(r.high)+' د.ع';
+      $('gold-shop-values').textContent='خليجي: '+fmt(q.local.shops.gulf)+' | عراقي: '+fmt(q.local.shops.iraqi);
+      $('gold-shop-observed').dateTime=q.local.localDate.toISOString();
+      $('gold-shop-observed').textContent=clock.format(q.local.localDate);
+    }
+    const warning = q.date!==ymd(new Date())?'الأسعار المعروضة من آخر يوم متاح، وليست تسعيرة اليوم.':'';
+    $('gold-status').textContent=[offline?'تعذّر التحديث؛ نعرض آخر أسعار متاحة.':'',warning].filter(Boolean).join(' ');
+    $('gold-status').hidden=!$('gold-status').textContent;
+  }
+  async function refresh() {
+    if(pending)return;
+    pending=true; $('gold-refresh').disabled=true;
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),9000);
+    try {
+      const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-cache',signal:controller.signal});
+      if(!r.ok)throw Error('Gold feed unavailable');
+      const data=await r.json(), q=validate(data);
+      if(last && q.date<last.date){show(last,true);return;}
+      last=q;show(last,false);
+      try{localStorage.setItem(key,JSON.stringify(data));}catch(_){}
+    } catch (_) {
+      if(last)show(last,true);
+      else {
+        $('gold-rows').innerHTML='<tr><td colspan="3">لا توجد تسعيرة متاحة.</td></tr>';
+        $('gold-status').textContent='تعذّر جلب أسعار الذهب. جرّب التحديث أو افتح المصدر.';
+        $('gold-status').hidden=false;
+      }
+    } finally {clearTimeout(timer);pending=false;$('gold-refresh').disabled=false;}
+  }
+  try{last=validate(JSON.parse(localStorage.getItem(key)||'null'));show(last,true);}catch(_){}
+  $('gold-refresh').addEventListener('click',refresh);
+  refresh();
+  setInterval(()=>{if(!document.hidden)refresh();},15*60*1000);
 })();
 </script>
 </body></html>

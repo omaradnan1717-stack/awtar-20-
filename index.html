@@ -1366,7 +1366,7 @@ document.addEventListener('change',async event=>{
     document.getElementById('awtarMonth')?.closest('section')?.setAttribute('hidden','');
     const frame = document.createElement('iframe');
     frame.title = 'أسعار دولار اليوم';
-    frame.src = './dollar-today.html?mode=inside-20261214-route';
+    frame.src = './dollar-today.html?mode=inside-20261214-route&v=gold1';
     frame.style.cssText = 'display:block;width:100%;height:920px;border:0;background:transparent';
     frame.addEventListener('load', () => {
       if (!frame.isConnected || !panel.isConnected) return;
