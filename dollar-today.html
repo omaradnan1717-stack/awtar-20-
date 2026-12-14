@@ -5,7 +5,18 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#102a2b">
 <title>دولار اليوم | صرفيات أوتار</title>
-<script>if (window.parent !== window && new URLSearchParams(location.search).get('mode') === 'inside-20261214') document.documentElement.classList.add('inside-awtar');</script>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  if (window.parent !== window) {
+    if (['inside-20261214', 'inside-20261214-route'].includes(params.get('mode'))) {
+      document.documentElement.classList.add('inside-awtar');
+    }
+  } else if (params.get('view') !== 'public') {
+    location.replace(new URL('./#dollar-today', location.href));
+  }
+})();
+</script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f0f6f4;color:#193633;font-family:system-ui,-apple-system,sans-serif;line-height:1.6}
 header{background:#102a2b;color:#fff;padding:1.3rem 1rem}header div,main{max-width:740px;margin:auto}header a{color:#e4eee9}
@@ -19,7 +30,7 @@ a{color:#116555}button{font:inherit;background:#17685c;color:white;border:0;bord
 .actions{display:flex;align-items:center;flex-wrap:wrap;gap:.8rem}time{font-variant-numeric:tabular-nums}
 </style>
 </head><body>
-<header><div><a href="./">رجوع إلى صرفيات أوتار</a><h1>دولار اليوم</h1></div></header>
+<header><div><a href="./#dollar-today">رجوع إلى صرفيات أوتار</a><h1>دولار اليوم</h1></div></header>
 <main>
 <section aria-labelledby="market">
 <h2 id="market">سعر السوق الموازي في بغداد</h2>
