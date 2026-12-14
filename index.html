@@ -1388,4 +1388,85 @@ document.addEventListener('change',async event=>{
   };
 })();
 </script>
+<style>
+.awtar-overview .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
+.awtar-overview details>summary,.awtar-ledger-fold>summary{min-height:44px;padding:11px 13px;cursor:pointer;font-weight:650;color:#21483f;background:#edf4f2;border-radius:9px}
+.awtar-overview details,.awtar-ledger-fold{margin-top:14px}
+.awtar-overview details[open]>summary,.awtar-ledger-fold[open]>summary{margin-bottom:12px}
+.awtar-overview .stat b{overflow-wrap:anywhere}
+</style>
+<script>
+(() => {
+  const manualSalesCategories=new Set(['مبيعات المطعم','مبيعات الكافيه','توصيل','مبيعات آجلة للزبائن']);
+  const textKey=value=>String(value??'').normalize('NFKC').replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/\s+/g,' ').trim();
+  function totals(rows) {
+    const income=revenueRows(rows);
+    const carried=income.filter(e=>textKey(e.note)==='مدور شهر سابق');
+    const opening=new Set(carried);
+    const sales=income.filter(e=>!opening.has(e)&&(e.cashierMatchId||e.cashierMatch?.id||
+      (!e.accountTransfer&&manualSalesCategories.has(textKey(e.category)))));
+    const included=new Set(sales);
+    const other=income.filter(e=>!opening.has(e)&&!included.has(e));
+    const expenses=rows.filter(e=>e.type==='expense'&&!e.accountTransfer);
+    const cash=income.filter(e=>e.method==='نقدي');
+    const imadIds=new Set(rows.filter(e=>e.cashierMatch?.custody==='imad').map(e=>e.cashierMatch.id).filter(Boolean));
+    const imadCash=sum(cash.filter(e=>e.cashierMatch?.custody==='imad'||imadIds.has(e.cashierMatchId)));
+    const netTransfer=cashCustodyNetToOmar(db,filterMonth+'-01',monthEnd(filterMonth));
+    return {sales,carried,other,expenses,imadCash,netTransfer,
+      available:sum(cash)-imadCash-sum(rows.filter(e=>e.type==='expense'&&e.method==='نقدي'&&!e.accountTransfer))+netTransfer};
+  }
+  const fold=(title,body)=>'<details><summary>'+title+'</summary>'+body+'</details>';
+  const cards=blocks=>'<div class="cards">'+blocks.join('')+'</div>';
+  const ordered=rows=>rows.slice().sort((x,y)=>y.date.localeCompare(x.date)||(y.created||0)-(x.created||0));
+  function overview(rows, mode) {
+    const {sales,carried,other,expenses,imadCash,netTransfer,available}=totals(rows);
+    const cash=stat('متبقي نقد الفترة بعهدتك (حسب السجل)',available);
+    const primary=mode==='home'?[stat('مبيعات الفترة',sum(sales)),stat('مصروفات الفترة',sum(expenses)),cash]:
+      [stat('مبيعات الفترة',sum(sales)),stat('مبيعات نقدية',sum(sales.filter(e=>e.method==='نقدي'))),
+       stat('مبيعات ماستر',sum(sales.filter(e=>e.method==='ماستر كارد')))];
+    return '<section class="panel awtar-overview"><h2>'+(mode==='home'?'ملخص الشهر':'ملخص المبيعات')+' · '+esc(filterMonth)+'</h2>'+cards(primary)+
+      '<p class="muted">مبيعات الفترة تشمل الآجل المسجّل كمبيعات، ولا تشمل المدوّر أو تسديد الديون أو تحويلات العهدة.</p>'+
+      fold('عرض التفاصيل',
+        cards([stat('إجمالي قيود الإيرادات المسجّلة',sum(revenueRows(rows))),
+          stat('مبالغ مدوّرة مسجّلة يدوياً',sum(carried)),
+          stat('تسديدات وإيرادات أخرى خارج المبيعات',sum(other)),
+          stat('نقد الكاشير بعهدة عماد',imadCash),
+          stat('صافي تحويلات العهدة لعمر',netTransfer),...(mode==='income'?[cash]:[])])+
+        '<p class="muted">متبقي النقد حساب للفترة حسب السجل، مو جرد الصندوق ولا ربح. تفاصيل الأرصدة الافتتاحية والصندوق الكلي موجودة بلوحة التحكم.</p>'+
+        (mode==='home'?'<h3>تفصيل المصروفات</h3>'+expenseCards(expenses):''))+'</section>';
+  }
+  const oldHome=home;
+  home=function() {
+    if(profile?.role!=='admin')return oldHome.apply(this,arguments);
+    const a=monthAmounts(db,filterMonth),p=awtarCashPosition(db);
+    return overview(a.rows,'home')+
+      '<section class="panel awtar-overview">'+fold('الأرصدة المرحلة والصندوق',monthlyBalances(a)+
+        '<h3>الصندوق والعهدة الآن · كل الحركات</h3>'+cards([stat('رصيد الصندوق الآن',p.main),stat('بعهدة الصرف الآن',p.held),stat('النقد الكلي الآن',p.total)]))+
+      fold('عمليات الشهر ('+a.rows.length+')',entryTable(ordered(a.rows),false))+'</section>';
+  };
+  const oldLedger=ledger;
+  ledger=function(type) {
+    const base=oldLedger.apply(this,arguments);
+    if(type!=='income'||profile?.role!=='admin')return base;
+    const root=document.createElement('template');root.innerHTML=base;
+    const main=[...root.content.children].find(s=>s.querySelector('h2')?.textContent==='ملخص الإيرادات المسجلة');
+    if(!main)return base;
+    main.insertAdjacentHTML('beforebegin',overview(monthRows(db,filterMonth),'income'));
+    main.remove();
+    for(const section of [...root.content.children]){
+      if(section.tagName!=='SECTION')continue;
+      const title=section.querySelector('h2')?.textContent||'';
+      if(!/^(إضافة |سجل |فواتير العمال|إيرادات بطرق أخرى)/.test(title))continue;
+      const disclosure=document.createElement('details');
+      disclosure.className='awtar-ledger-fold';
+      const summary=document.createElement('summary');
+      summary.textContent=title;disclosure.append(summary);
+      while(section.firstChild)disclosure.append(section.firstChild);
+      section.append(disclosure);
+    }
+    return root.innerHTML;
+  };
+  if(profile?.role==='admin'&&(tab==='home'||tab==='income'))render();
+})();
+</script>
 </body></html>
