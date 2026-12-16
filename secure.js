@@ -2,13 +2,91 @@
 let cfg=window.AWTAR_CONFIG||JSON.parse(localStorage.getItem('awtar_cloud_config')||'null'), session=JSON.parse(sessionStorage.getItem('awtar_session')||'null'), profile=null, revision=0, committed=null, materials=[],accounts=[];
 const app=document.getElementById('app'),nav=document.getElementById('nav');
 function busy(on){let el=document.getElementById('busy');if(on&&!el){el=document.createElement('div');el.id='busy';el.textContent='جارٍ الحفظ…';el.style='position:fixed;inset:0;background:#ffffffdd;z-index:10000;display:grid;place-items:center';document.body.append(el)}if(!on)el?.remove()}
-async function api(path,body,method){const r=await fetch(cfg.url+path,{method:method||(body?'POST':'GET'),headers:{apikey:cfg.key,...(session?.access_token?{Authorization:'Bearer '+session.access_token}:cfg.key.startsWith('sb_publishable_')?{}:{Authorization:'Bearer '+cfg.key}),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});const v=await r.json().catch(()=>null);if(!r.ok)throw Error(v?.message||v?.error_description||'تعذر الاتصال');return v}
+const sessionEndedMessage='انتهت جلسة الدخول. احتفظ بأي أرقام ما حفظتها، وسجّل دخولك مرة ثانية.';
+let refreshJob=null, sessionEpoch=0;
+function sessionExpiry(value){
+  try {
+    const payload=value.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+    const exp=Number(JSON.parse(atob(payload)).exp);
+    if(Number.isFinite(exp)&&exp>0)return exp;
+  }catch(_){}
+  return Number(value?.expires_at)||0;
+}
+function saveSession(value){
+  session=value;
+  sessionStorage.setItem('awtar_session',JSON.stringify(value));
+}
+function publicAuthHeader(){
+  return cfg.key.startsWith('sb_publishable_')?{}:{Authorization:'Bearer '+cfg.key};
+}
+async function refreshAccess(previous){
+  if(session!==previous){
+    if(session?.access_token)return session;
+    throw Error(sessionEndedMessage);
+  }
+  if(!previous?.refresh_token)throw Error(sessionEndedMessage);
+  if(refreshJob?.previous===previous)return refreshJob.promise;
+  const epoch=sessionEpoch;
+  const job={previous,promise:null};
+  refreshJob=job;
+  job.promise=(async()=>{
+    let response;
+    try {
+      response=await fetch(cfg.url+'/auth/v1/token?grant_type=refresh_token',{
+        method:'POST',headers:{apikey:cfg.key,...publicAuthHeader(),'Content-Type':'application/json'},
+        body:JSON.stringify({refresh_token:previous.refresh_token})
+      });
+    }catch(_){throw Error('تعذّر تجديد جلسة الدخول. تأكد من الإنترنت وحاول مرة ثانية.')}
+    const next=await response.json().catch(()=>null);
+    if(epoch!==sessionEpoch||session!==previous)throw Error(sessionEndedMessage);
+    if(!response.ok||!next?.access_token||!next?.refresh_token){
+      if([400,401,403].includes(response.status))throw Error(sessionEndedMessage);
+      throw Error('تعذّر تجديد جلسة الدخول مؤقتاً. حاول مرة ثانية.');
+    }
+    if(next.user?.id&&previous.user?.id&&next.user.id!==previous.user.id)throw Error(sessionEndedMessage);
+    saveSession({...next,user:next.user||previous.user});
+    return session;
+  })();
+  try{return await job.promise}finally{if(refreshJob===job)refreshJob=null;}
+}
+async function accessForRequest(){
+  const current=session;
+  if(!current?.access_token)throw Error(sessionEndedMessage);
+  const expiry=sessionExpiry(current);
+  if(refreshJob?.previous===current||!expiry||expiry<=Date.now()/1000+60)return refreshAccess(current);
+  return current;
+}
+function jwtExpired(status,body){
+  return status===401&&/^jwt expired\.?$/i.test(String(body?.message||body?.error||'').trim());
+}
+async function api(path,body,method){
+  const login=path==='/functions/v1/awtar-auth'&&body?.action==='login';
+  const epoch=sessionEpoch;
+  const verb=method||(body?'POST':'GET');
+  const send=async value=>{
+    if(epoch!==sessionEpoch)throw Error(sessionEndedMessage);
+    const response=await fetch(cfg.url+path,{method:verb,
+      headers:{apikey:cfg.key,...(value?{Authorization:'Bearer '+value.access_token}:publicAuthHeader()),'Content-Type':'application/json',Prefer:'return=representation'},
+      ...(body?{body:JSON.stringify(body)}:{})});
+    return {response,result:await response.json().catch(()=>null)};
+  };
+  const credential=login?null:await accessForRequest();
+  let {response,result}=await send(credential);
+  // Only a confirmed pre-execution PostgREST JWT rejection is safe to replay for writes.
+  if(!login&&jwtExpired(response.status,result)&&(verb==='GET'||
+    (path.startsWith('/rest/v1/')&&['PGRST301','PGRST303'].includes(result.code)))){
+    if(epoch!==sessionEpoch)throw Error(sessionEndedMessage);
+    ({response,result}=await send(await refreshAccess(credential)));
+  }
+  if(!response.ok)throw Error(jwtExpired(response.status,result)?sessionEndedMessage:result?.message||result?.error_description||'تعذر الاتصال');
+  return result;
+}
 function gate(){nav.innerHTML='';app.innerHTML=`<section class="panel"><h2>دخول الإدارة والموظفين</h2><p>الحفظ مشترك والصلاحيات تُطبّق بقاعدة البيانات.</p><form id="login"><div><label>اسم المستخدم</label><input name="username" autocomplete="username" autocapitalize="none" dir="ltr" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,31}" required></div><div><label>كلمة المرور</label><input name="password" type="password" autocomplete="current-password" required></div><button>دخول</button></form><details ${cfg?'class="hidden"':''} style="margin-top:20px"><summary>إعداد الربط أول مرة</summary><p>أدخل رابط مشروع Supabase والمفتاح العام publishable أو anon فقط. لا تدخل مفتاح service_role.</p><form id="config"><div><label>رابط المشروع</label><input name="url" type="url" value="${esc(cfg?.url||'')}" required></div><div><label>المفتاح العام</label><input name="key" value="${esc(cfg?.key||'')}" required></div><button>حفظ الربط</button></form></details><p class="notice">بياناتك القديمة باقية على جهازك. يستطيع المدير استيرادها بعد تسجيل الدخول. راجع ملف تعليمات التفعيل المرفق.</p></section>`;
 document.getElementById('config').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target),url=f.get('url').replace(/\/$/,'');if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url))return alert('أدخل رابط مشروع Supabase الصحيح');const key=f.get('key').trim();try{const payload=JSON.parse(atob(key.split('.')[1]));if(payload.role==='service_role')return alert('هذا مفتاح سري! استخدم المفتاح العام فقط')}catch(_){}if(key.startsWith('sb_secret_'))return alert('استخدم المفتاح العام فقط');cfg={url,key};localStorage.setItem('awtar_cloud_config',JSON.stringify(cfg));alert('تم حفظ الربط')};
-document.getElementById('login').onsubmit=async e=>{e.preventDefault();if(!cfg)return alert('أكمل إعداد الربط أولاً');busy(true);try{const f=new FormData(e.target);session=await api('/functions/v1/awtar-auth',{action:'login',username:f.get('username'),password:f.get('password')});sessionStorage.setItem('awtar_session',JSON.stringify(session));await boot()}catch(x){alert(x.message)}finally{busy(false)}}}
-async function boot(){if(!cfg||!session)return gate();try{if(session.refresh_token){session=await api('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.refresh_token});sessionStorage.setItem('awtar_session',JSON.stringify(session))}const rows=await api('/rest/v1/awtar_users?user_id=eq.'+encodeURIComponent(session.user.id)+'&select=*');profile=rows[0];if(!profile)throw Error('حسابك غير مخوّل؛ يضيفك المدير من إدارة المستخدمين');materials=await api('/rest/v1/awtar_materials?select=*&order=name');if(profile.role==='admin'){await refreshAdmin();render()}else await employee()}catch(x){session=null;sessionStorage.removeItem('awtar_session');gate();alert(x.message)}}
+document.getElementById('login').onsubmit=async e=>{e.preventDefault();if(!cfg)return alert('أكمل إعداد الربط أولاً');busy(true);try{const f=new FormData(e.target);const signedIn=await api('/functions/v1/awtar-auth',{action:'login',username:f.get('username'),password:f.get('password')});sessionEpoch++;saveSession(signedIn);await boot()}catch(x){alert(x.message)}finally{busy(false)}}}
+async function boot(){if(!cfg||!session)return gate();const epoch=sessionEpoch;try{await accessForRequest();const rows=await api('/rest/v1/awtar_users?user_id=eq.'+encodeURIComponent(session.user.id)+'&select=*');profile=rows[0];if(!profile)throw Error('حسابك غير مخوّل؛ يضيفك المدير من إدارة المستخدمين');materials=await api('/rest/v1/awtar_materials?select=*&order=name');if(profile.role==='admin'){await refreshAdmin();render()}else await employee()}catch(x){if(epoch!==sessionEpoch)return;sessionEpoch++;session=null;sessionStorage.removeItem('awtar_session');gate();alert(x.message)}}
 async function refreshAdmin(){const [s]=await api('/rest/v1/awtar_state?id=eq.1&select=*');db=s.data;revision=s.revision;committed=structuredClone(db)}
-function logout(){session=null;profile=null;sessionStorage.removeItem('awtar_session');closeStatement();gate()}
+function logout(){sessionEpoch++;session=null;profile=null;sessionStorage.removeItem('awtar_session');closeStatement();gate()}
 const renderLocal=render;
 render=function(){if(profile?.role!=='admin')return;renderLocal();nav.insertAdjacentHTML('beforeend','<button onclick="management()">الإعدادات — المواد والحسابات والسجل</button><button onclick="reloadCloud()">تحديث</button><button onclick="logout()">خروج</button>')};
 async function reloadCloud(){busy(true);try{await refreshAdmin();render()}catch(x){alert(x.message)}finally{busy(false)}}
@@ -1514,12 +1592,15 @@ sharedDaily = async function() {
     currentParty = null;
   }
   async function storageRequest(path, options = {}) {
+    const epoch=sessionEpoch;
+    const credential=await accessForRequest();
+    if(epoch!==sessionEpoch)throw Error(sessionEndedMessage);
     const response = await fetch(cfg.url + '/storage/v1/' + path, {
       ...options,
-      headers: {apikey:cfg.key, Authorization:'Bearer ' + session.access_token, ...(options.headers || {})}
+      headers: {apikey:cfg.key, Authorization:'Bearer ' + credential.access_token, ...(options.headers || {})}
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw Error(result.message || result.error || 'تعذر حفظ أو فتح الفاتورة');
+    if (!response.ok) throw Error(jwtExpired(response.status,result)?sessionEndedMessage:result.message || result.error || 'تعذر حفظ أو فتح الفاتورة');
     return result;
   }
   function ready() {
