@@ -1412,27 +1412,43 @@ document.addEventListener('change',async event=>{
     const imadIds=new Set(rows.filter(e=>e.cashierMatch?.custody==='imad').map(e=>e.cashierMatch.id).filter(Boolean));
     const imadCash=sum(cash.filter(e=>e.cashierMatch?.custody==='imad'||imadIds.has(e.cashierMatchId)));
     const netTransfer=cashCustodyNetToOmar(db,filterMonth+'-01',monthEnd(filterMonth));
-    return {sales,carried,other,expenses,imadCash,netTransfer,
-      available:sum(cash)-imadCash-sum(rows.filter(e=>e.type==='expense'&&e.method==='نقدي'&&!e.accountTransfer))+netTransfer};
+    const cashIn=sum(cash)-imadCash;
+    const cashOut=sum(expenses.filter(e=>e.method==='نقدي'));
+    const masterIn=sum(income.filter(e=>e.method==='ماستر كارد'));
+    const masterOut=sum(expenses.filter(e=>e.method==='ماستر كارد'));
+    return {sales,carried,other,expenses,imadCash,netTransfer,cashIn,cashOut,masterIn,masterOut,
+      available:cashIn-cashOut+netTransfer,masterAvailable:masterIn-masterOut};
   }
   const fold=(title,body)=>'<details><summary>'+title+'</summary>'+body+'</details>';
   const cards=blocks=>'<div class="cards">'+blocks.join('')+'</div>';
   const ordered=rows=>rows.slice().sort((x,y)=>y.date.localeCompare(x.date)||(y.created||0)-(x.created||0));
-  function overview(rows, mode) {
-    const {sales,carried,other,expenses,imadCash,netTransfer,available}=totals(rows);
+  function custodyOverview(t) {
+    const transfer=t.netTransfer>=0?'صافي التحويلات الواردة من عماد':'صافي التحويلات الصادرة إلى عماد';
+    return '<section class="panel awtar-overview" id="awtarRevenueCustody" aria-labelledby="awtarRevenueCustodyTitle">'+
+      '<h2 id="awtarRevenueCustodyTitle">متبقي بعهدتك · '+esc(filterMonth)+'</h2>'+
+      cards([stat('متبقي النقد',t.available),stat('متبقي الماستر',t.masterAvailable)])+
+      fold('شلون انحسب المتبقي؟',
+        '<h3>النقد</h3>'+cards([stat('الإيراد النقدي خارج عهدة عماد',t.cashIn),
+          stat(transfer,Math.abs(t.netTransfer)),stat('المصروف النقدي (يُطرح)',t.cashOut)])+
+        '<p class="muted">صافي التحويلات هو الفرق بين الوارد والصادر. تحويل العهدة يغيّر النقد فقط، مو المبيعات.</p>'+
+        '<h3>الماستر</h3>'+cards([stat('إيراد الماستر',t.masterIn),stat('مصروف الماستر (يُطرح)',t.masterOut)]))+
+      '<p class="muted">الأرصدة حسب قيود الشهر المختار، مو جرد القاصة ولا رصيد البنك.</p></section>';
+  }
+  function overview(rows, mode, summary=totals(rows)) {
+    const {sales,carried,other,expenses,imadCash,netTransfer,available}=summary;
     const cash=stat('متبقي نقد الفترة بعهدتك (حسب السجل)',available);
     const primary=mode==='home'?[stat('مبيعات الفترة',sum(sales)),stat('مصروفات الفترة',sum(expenses)),cash]:
       [stat('مبيعات الفترة',sum(sales)),stat('مبيعات نقدية',sum(sales.filter(e=>e.method==='نقدي'))),
        stat('مبيعات ماستر',sum(sales.filter(e=>e.method==='ماستر كارد')))];
     return '<section class="panel awtar-overview"><h2>'+(mode==='home'?'ملخص الشهر':'ملخص المبيعات')+' · '+esc(filterMonth)+'</h2>'+cards(primary)+
       '<p class="muted">مبيعات الفترة تشمل الآجل المسجّل كمبيعات، ولا تشمل المدوّر أو تسديد الديون أو تحويلات العهدة.</p>'+
-      fold('عرض التفاصيل',
+      fold(mode==='home'?'عرض التفاصيل':'عرض تفاصيل الإيرادات',
         cards([stat('إجمالي قيود الإيرادات المسجّلة',sum(revenueRows(rows))),
           stat('مبالغ مدوّرة مسجّلة يدوياً',sum(carried)),
           stat('تسديدات وإيرادات أخرى خارج المبيعات',sum(other)),
           stat('نقد الكاشير بعهدة عماد',imadCash),
-          stat('صافي تحويلات العهدة لعمر',netTransfer),...(mode==='income'?[cash]:[])])+
-        '<p class="muted">متبقي النقد حساب للفترة حسب السجل، مو جرد الصندوق ولا ربح. تفاصيل الأرصدة الافتتاحية والصندوق الكلي موجودة بلوحة التحكم.</p>'+
+          stat('صافي تحويلات العهدة لعمر',netTransfer)])+
+        (mode==='home'?'<p class="muted">متبقي النقد حساب للفترة حسب السجل، مو جرد الصندوق ولا ربح. تفاصيل الأرصدة الافتتاحية والصندوق الكلي موجودة بلوحة التحكم.</p>':'')+
         (mode==='home'?'<h3>تفصيل المصروفات</h3>'+expenseCards(expenses):''))+'</section>';
   }
   const oldHome=home;
@@ -1451,7 +1467,9 @@ document.addEventListener('change',async event=>{
     const root=document.createElement('template');root.innerHTML=base;
     const main=[...root.content.children].find(s=>s.querySelector('h2')?.textContent==='ملخص الإيرادات المسجلة');
     if(!main)return base;
-    main.insertAdjacentHTML('beforebegin',overview(monthRows(db,filterMonth),'income'));
+    const rows=monthRows(db,filterMonth);
+    const summary=totals(rows);
+    main.insertAdjacentHTML('beforebegin',custodyOverview(summary)+overview(rows,'income',summary));
     main.remove();
     for(const section of [...root.content.children]){
       if(section.tagName!=='SECTION')continue;
