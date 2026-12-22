@@ -342,7 +342,7 @@ function revenueSummary(rows, from = filterMonth + '-01', to = filterMonth + '-3
     stat('فواتير العمال — مبيعات آجلة',sum(workers))+(other.length?stat('إيرادات بطرق أخرى',sum(other)):'')+stat('إجمالي المبيعات والإيرادات — يشمل الآجل',sum(all))+
     stat('المتبقي بعد المصروفات',sum(all)-sum(expenses))+
     stat('المصروف النقدي',cashSpent)+stat('صافي تحويل العهدة لعمر (ليس إيراداً)',netCustodyToOmar)+
-    stat('متبقي نقد الفترة خارج عهدة عماد بعد التحويلات',sum(cash)-imadCash-cashSpent+netCustodyToOmar)+
+    stat('صافي النقد التشغيلي بعد تحويلات عماد (دون حركات الحسابات)',sum(cash)-imadCash-cashSpent+netCustodyToOmar)+
     stat('مصروفات الماستر',masterSpent)+stat('المتبقي من إيراد الماستر',sum(master)-masterSpent)+'</div>'+
     '<div style="margin-top:16px"><h3>مصروفات الفترة</h3>'+expenseCards(expenses)+'</div>';
 
@@ -1453,6 +1453,26 @@ document.addEventListener('change',async event=>{
 (() => {
   const manualSalesCategories=new Set(['مبيعات المطعم','مبيعات الكافيه','توصيل','مبيعات آجلة للزبائن']);
   const textKey=value=>String(value??'').normalize('NFKC').replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/\s+/g,' ').trim();
+  // The manager's counted-cash anchor is not an income or expense entry.
+  // Compare the live ledger on the same basis across month boundaries.
+  function custodyBasis(from,to) {
+    const rows=db.entries.filter(e=>e.date>=from&&e.date<=to&&!awtarAutomaticReturn(e));
+    const income=revenueRows(rows).filter(e=>e.method==='نقدي');
+    const imadIds=new Set(rows.filter(e=>e.cashierMatch?.custody==='imad').map(e=>e.cashierMatch.id).filter(Boolean));
+    const isImad=e=>e.cashierMatch?.custody==='imad'||imadIds.has(e.cashierMatchId);
+    const cashIn=sum(income.filter(e=>!isImad(e)));
+    const cashOut=sum(rows.filter(e=>e.type==='expense'&&e.method==='نقدي'&&!e.accountTransfer));
+    return cashIn-cashOut+cashCustodyNetToOmar(db,from,to);
+  }
+  function custodyCount(raw) {
+    const anchor=db.cashCustodyAnchor;
+    const held=Object.entries(db.dailyFund?.days||{}).filter(([date,row])=>date.slice(0,7)===filterMonth&&!row.closed).reduce((n,[,row])=>n+Number(row.remaining||0),0);
+    const valid=anchor&&/^\d{4}-\d{2}-\d{2}$/.test(anchor.date||'')&&Number.isSafeInteger(anchor.total)&&anchor.total>=0&&Number.isSafeInteger(anchor.basis)&&Number.isSafeInteger(anchor.drawer)&&Number.isSafeInteger(anchor.fund)&&anchor.drawer+anchor.fund===anchor.total&&filterMonth>=anchor.date.slice(0,7);
+    if(!valid)return {anchor:null,held,total:raw,outside:raw-held,basis:raw,netChange:0};
+    const basis=custodyBasis(anchor.date.slice(0,7)+'-01',monthEnd(filterMonth));
+    const netChange=basis-anchor.basis,total=anchor.total+netChange;
+    return {anchor,held,total,outside:total-held,basis,netChange};
+  }
   function totals(rows) {
     const income=revenueRows(rows);
     const carried=income.filter(e=>textKey(e.note)==='مدور شهر سابق');
@@ -1470,39 +1490,52 @@ document.addEventListener('change',async event=>{
     const cashOut=sum(expenses.filter(e=>e.method==='نقدي'));
     const masterIn=sum(income.filter(e=>e.method==='ماستر كارد'));
     const masterOut=sum(expenses.filter(e=>e.method==='ماستر كارد'));
+    const available=cashIn-cashOut+netTransfer;
     return {sales,carried,other,expenses,imadCash,netTransfer,cashIn,cashOut,masterIn,masterOut,
-      available:cashIn-cashOut+netTransfer,masterAvailable:masterIn-masterOut};
+      available,custody:custodyCount(available),masterAvailable:masterIn-masterOut};
   }
   const fold=(title,body)=>'<details><summary>'+title+'</summary>'+body+'</details>';
   const cards=blocks=>'<div class="cards">'+blocks.join('')+'</div>';
   const ordered=rows=>rows.slice().sort((x,y)=>y.date.localeCompare(x.date)||(y.created||0)-(x.created||0));
+  function custodyAnchorSummary(t){
+    const c=t.custody,a=c.anchor;
+    if(!a)return '<p class="muted">لم يُثبّت جرد نقد فعلي لهذا الشهر. الرقم حسب القيود دون حركات الشركاء والزبائن.</p>';
+    return fold('تفاصيل تثبيت النقد والجرد',cards([stat('إجمالي الجرد المثبت',a.total),stat('القاصة وقت الجرد',a.drawer),stat('عهدة الصرف وقت الجرد',a.fund),
+      stat('صافي السجل وقت الجرد',a.basis),stat('فرق الجرد (ليس إيراداً أو مصروفاً)',a.total-a.basis),
+      stat('صافي تغيّر السجل بعد التثبيت',c.netChange)])+
+      '<p class="muted">تم تثبيت الجرد في '+esc(a.date)+'. لا يغيّر أي قيد أو الماستر أو عهدة عماد. الحركات النقدية المسجلة وتحويلات عماد تعدّل الرصيد، دون حركات الحسابات غير المصنّفة. راجع أي تعديل بتاريخ سابق أو حركة حساب غير مصنّفة قبل الاعتماد على الرقم كجرد جديد.</p>');
+  }
   function custodyOverview(t) {
     const transfer=t.netTransfer>=0?'صافي التحويلات الواردة من عماد':'صافي التحويلات الصادرة إلى عماد';
     return '<section class="panel awtar-overview" id="awtarRevenueCustody" aria-labelledby="awtarRevenueCustodyTitle">'+
       '<h2 id="awtarRevenueCustodyTitle">متبقي بعهدتك · '+esc(filterMonth)+'</h2>'+
-      cards([stat('متبقي النقد',t.available),stat('متبقي الماستر',t.masterAvailable)])+
+      cards([stat(t.custody.anchor?'إجمالي النقد بعهدتك (حسب الجرد والحركات)':'صافي النقد المسجل',t.custody.total),
+        stat('نقد القاصة خارج عهدة الصرف',t.custody.outside),stat('بعهدة المصروفات اليومية',t.custody.held),stat('متبقي الماستر',t.masterAvailable)])+
+      custodyAnchorSummary(t)+
       fold('شلون انحسب المتبقي؟',
         '<h3>النقد</h3>'+cards([stat('الإيراد النقدي خارج عهدة عماد',t.cashIn),
           stat(transfer,Math.abs(t.netTransfer)),stat('المصروف النقدي (يُطرح)',t.cashOut)])+
         '<p class="muted">صافي التحويلات هو الفرق بين الوارد والصادر. تحويل العهدة يغيّر النقد فقط، مو المبيعات.</p>'+
         '<h3>الماستر</h3>'+cards([stat('إيراد الماستر',t.masterIn),stat('مصروف الماستر (يُطرح)',t.masterOut)]))+
-      '<p class="muted">الأرصدة حسب قيود الشهر المختار، مو جرد القاصة ولا رصيد البنك.</p></section>';
+      '<p class="muted">عهدة الصرف جزء من النقد وليست إيراداً جديداً؛ الماستر حسب قيود الشهر المختار، مو رصيد البنك.</p></section>';
   }
   function overview(rows, mode, summary=totals(rows)) {
     const {sales,carried,other,expenses,imadCash,netTransfer,available}=summary;
-    const cash=stat('متبقي نقد الفترة بعهدتك (حسب السجل)',available);
-    const primary=mode==='home'?[stat('مبيعات الفترة',sum(sales)),stat('مصروفات الفترة',sum(expenses)),cash]:
+    const cash=stat(summary.custody.anchor?'إجمالي النقد بعهدتك (حسب الجرد والحركات)':'صافي النقد المسجل',summary.custody.total);
+    const primary=mode==='home'?[stat('مبيعات الفترة',sum(sales)),stat('مصروفات الفترة',sum(expenses)),cash,
+       stat('نقد القاصة خارج عهدة الصرف',summary.custody.outside),stat('بعهدة المصروفات اليومية',summary.custody.held)]:
       [stat('مبيعات الفترة',sum(sales)),stat('مبيعات نقدية',sum(sales.filter(e=>e.method==='نقدي'))),
        stat('مبيعات ماستر',sum(sales.filter(e=>e.method==='ماستر كارد')))];
     return '<section class="panel awtar-overview"><h2>'+(mode==='home'?'ملخص الشهر':'ملخص المبيعات')+' · '+esc(filterMonth)+'</h2>'+cards(primary)+
       '<p class="muted">مبيعات الفترة تشمل الآجل المسجّل كمبيعات، ولا تشمل المدوّر أو تسديد الديون أو تحويلات العهدة.</p>'+
+      (mode==='home'?custodyAnchorSummary(summary):'')+
       fold(mode==='home'?'عرض التفاصيل':'عرض تفاصيل الإيرادات',
         cards([stat('إجمالي قيود الإيرادات المسجّلة',sum(revenueRows(rows))),
           stat('مبالغ مدوّرة مسجّلة يدوياً',sum(carried)),
           stat('تسديدات وإيرادات أخرى خارج المبيعات',sum(other)),
           stat('نقد الكاشير بعهدة عماد',imadCash),
           stat('صافي تحويلات العهدة لعمر',netTransfer)])+
-        (mode==='home'?'<p class="muted">متبقي النقد حساب للفترة حسب السجل، مو جرد الصندوق ولا ربح. تفاصيل الأرصدة الافتتاحية والصندوق الكلي موجودة بلوحة التحكم.</p>':'')+
+        (mode==='home'?'<p class="muted">رصيد الجرد المعتمد مستقل عن الإيرادات، والصندوق الكلي مختلف لأنه يشمل جميع العهد والأرصدة المرحلة.</p>':'')+
         (mode==='home'?'<h3>تفصيل المصروفات</h3>'+expenseCards(expenses):''))+'</section>';
   }
   const oldHome=home;
