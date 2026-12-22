@@ -654,7 +654,61 @@ if(!isPartner)for(const key of Object.keys(referenceFields)){
 const note=[...Object.entries(reference).map(([key,value])=>referenceFields[key]+' '+value),String(values.note||'').trim()].filter(Boolean).join(' | ');
 const m={id:mid,date:values.date,kind,category,amount,note,created:Date.now(),accountVersion:1,cashEffect,...reference};if(values.receipt)m.receipt=values.receipt;p.movements.push(m);
 if(cashEffect||(!isPartner&&category==='sale'&&values.saleMode==='new'))next.entries.push({id:id(),created:Date.now(),date:values.date,type:cashEffect<0?'expense':'income',amount,method:cashEffect?'نقدي':'ذمم زبائن',category:cashEffect?((isPartner?'حساب شريك: ':'تسديد زبون: ')+p.name):'مبيعات آجلة للزبائن',note,accountMovementId:mid,accountPartyId:pid,accountTransfer:!!cashEffect});return next;}
-window.recordAccountMovement=async(e,pid)=>{e.preventDefault();const form=e.target;if(form.dataset.sending)return;form.dataset.sending='1';form.querySelector('button[type=submit]').disabled=true;try{const f=new FormData(form),values=Object.fromEntries(f);ensureDate(values.date);const p=db.parties.find(p=>p.id===pid);if(values.category==='pay'&&Number(values.amount)>balance(p)&&!confirm('التسديد أكبر من المبلغ عليه وسيظهر رصيد لصالحه. متابعة؟'))return;values.receipt=await receiptImage(form.elements.receipt.files[0]||form.elements.camera.files[0]);const next=buildMovement(db,pid,values);await commitAccounts(next);}catch(x){if(form.isConnected)form.querySelector('#accountSaveStatus').textContent=x.message;else alert(x.message);}finally{delete form.dataset.sending;if(form.isConnected)form.querySelector('button[type=submit]').disabled=false;}};
+
+function accountMovementSaved(state,pid,pending){
+ const p=state.parties.find(p=>p.id===pid),m=p?.movements.find(m=>m.id===pending.movement.id);
+ if(!m)return false;
+ if(monthCanonical(m)!==monthCanonical(pending.movement))throw Error('رقم الحركة موجود بتفاصيل مختلفة؛ راجع السجل.');
+ const e=state.entries.find(e=>e.accountMovementId===m.id&&e.accountPartyId===pid);
+ if(pending.entry?monthCanonical(e)!==monthCanonical(pending.entry):!!e)throw Error('الحركة موجودة لكن القيد المرتبط يحتاج مراجعة.');
+ return true;
+}
+async function saveAccountMovementOnly(form,pid,pending){
+ if(profile?.role!=='admin')throw Error('غير مخوّل');
+ if(accountBusy||monthPendingSave)throw Error('انتظر اكتمال الحفظ الحالي');
+ accountBusy=true;busy(true);
+ const uid=session.user.id,expected=revision;
+ try{
+  if(accountMovementSaved(db,pid,pending)){render();return;}
+  const next=structuredClone(db),party=next.parties.find(p=>p.id===pid);
+  if(!party)throw Error('الحساب غير موجود');
+  party.movements.push(pending.movement);if(pending.entry)next.entries.push(pending.entry);
+  const result=await api('/rest/v1/rpc/awtar_append_account_movement',{p_party_id:pid,p_movement:pending.movement,p_entry:pending.entry,p_expected:expected});
+  if(uid!==session?.user?.id)throw Error('تغيرت جلسة الدخول');
+  if(!result||!Number.isSafeInteger(Number(result.revision)))throw Error('تعذر تأكيد رقم الحفظ');
+  if(result.already_saved===true){
+   try{await refreshAdmin();}catch(_){alert('الحركة محفوظة بالفعل؛ حدّث الصفحة لعرضها. لا تعيد إدخالها.');}
+  }else{db=next;committed=structuredClone(next);revision=result.revision;}
+  render();
+ }catch(error){
+  if(uid===session?.user?.id){
+   let checked=false;
+   try{await refreshAdmin();checked=true;}catch(_){}
+   if(checked&&accountMovementSaved(db,pid,pending)){render();return;}
+  }
+  throw Error('لم يتم تأكيد الحفظ. أعد المحاولة من نفس النموذج، بنفس رقم الحركة دون تكرار الإدخال. '+error.message);
+ }finally{accountBusy=false;busy(false);}
+}
+window.recordAccountMovement=async(e,pid)=>{
+ e.preventDefault();const form=e.target;if(form.dataset.sending)return;
+ form.dataset.sending='1';const submit=form.querySelector('button[type=submit]');submit.disabled=true;
+ try{
+  const f=new FormData(form),values=Object.fromEntries(f);ensureDate(values.date);
+  const file=form.elements.receipt.files[0]||form.elements.camera.files[0];
+  const signature=JSON.stringify([pid,...[...f.entries()].filter(([k,v])=>typeof v==='string'),file?[file.name,file.size,file.lastModified,file.type]:null]);
+  let pending=form.accountMovementPending;
+  if(pending&&pending.signature!==signature)throw Error('لا تغيّر بيانات الحركة قبل تأكيد المحاولة السابقة؛ حدّث السجل وتحقق منها أولاً.');
+  if(!pending){
+   const p=db.parties.find(p=>p.id===pid);
+   if(values.category==='pay'&&Number(values.amount)>balance(p)&&!confirm('التسديد أكبر من المبلغ عليه وسيظهر رصيد لصالحه. متابعة؟'))return;
+   values.receipt=await receiptImage(file);values.id=id();
+   const next=buildMovement(db,pid,values),m=next.parties.find(p=>p.id===pid).movements.find(m=>m.id===values.id),entry=next.entries.find(e=>e.accountMovementId===m.id&&e.accountPartyId===pid)||null;
+   pending={signature,movement:m,entry};form.accountMovementPending=pending;
+  }
+  await saveAccountMovementOnly(form,pid,pending);
+ }catch(x){if(form.isConnected)form.querySelector('#accountSaveStatus').textContent=x.message;else alert(x.message);}
+ finally{delete form.dataset.sending;if(form.isConnected)submit.disabled=false;}
+};
 window.deleteAccountMovement=async(pid,mid)=>{try{const p=db.parties.find(p=>p.id===pid),m=p?.movements.find(m=>m.id===mid);if(!m?.accountVersion)throw Error('الحركة السابقة محفوظة');ensureDate(m.date);if(!confirm('حذف الحركة وتصحيح أثرها على الصندوق والمبيعات المرتبطة بها؟'))return;const next=structuredClone(db);next.parties.find(p=>p.id===pid).movements=p.movements.filter(m=>m.id!==mid);next.entries=next.entries.filter(e=>!(e.accountMovementId===mid&&e.accountPartyId===pid));await commitAccounts(next);}catch(x){alert(x.message);}};
 const oldRemoveMovement=removeMovement;removeMovement=function(pid,mid){const m=db.parties.find(p=>p.id===pid)?.movements.find(m=>m.id===mid);return m?.accountVersion?window.deleteAccountMovement(pid,mid):oldRemoveMovement(pid,mid);};
 window.accountReceipt=(pid,mid)=>{const p=db.parties.find(p=>p.id===pid),m=p?.movements.find(m=>m.id===mid);if(!m?.receipt?.startsWith('data:image/jpeg;base64,'))return;openStatement('وصل '+p.name,`<p>${datefmt(m.date)} — ${fmt(m.amount)} — ${esc(m.note)}</p><img alt="صورة الوصل" src="${esc(m.receipt)}" style="max-width:100%;height:auto">`);};
