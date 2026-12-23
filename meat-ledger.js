@@ -4,11 +4,11 @@
   const endpoint = '/rest/v1/awtar_meat_purchases';
   const isAdmin = () => profile?.role === 'admin';
   const canEnter = () => isAdmin() || (profile?.role === 'employee' && profile.username === employeeName);
-  const purchasePrices = [16000, 17000];
-  const productName = price => Number(price) === 16000 ? 'شحم' : Number(price) === 17000 ? 'لحم' : 'غير مصنّف';
+  const purchasePrices = [17000, 16000, 19000];
+  const productName = price => Number(price) === 16000 ? 'شحم' : Number(price) === 17000 ? 'لحم' : Number(price) === 19000 ? 'نصف خروف' : 'غير مصنّف';
   const number = new Intl.NumberFormat('en-US', {maximumFractionDigits: 3});
   function weightBreakdown(rows) {
-    const grams = {'لحم': 0, 'شحم': 0, 'غير مصنّف': 0};
+    const grams = {'لحم': 0, 'شحم': 0, 'نصف خروف': 0, 'غير مصنّف': 0};
     for (const row of rows) grams[productName(row.price_per_kg)] += Math.round(Number(row.kg) * 1000);
     return Object.entries(grams).filter(([name, weight]) => name !== 'غير مصنّف' || weight)
       .map(([name, weight]) => ({name, text: name + ': ' + number.format(weight / 1000) + ' كغم'}));
@@ -320,8 +320,8 @@
       <form id="meatForm">
       <label>تاريخ الشراء<input name="date" type="date" value="${today()}" required></label>
       <label>المجهّز<input name="supplier" maxlength="100" required></label>
-      <fieldset><legend>وزن اللحم والشحم (كغم)</legend>
-      ${[...purchasePrices].reverse().map(price => `<label>${productName(price)} · ${fmt(price)} للكيلو<input name="kg${price}" type="number" min=".001" max="10000" step=".001" inputmode="decimal" placeholder="الوزن بالكغم"></label>`).join('')}
+      <fieldset><legend>وزن اللحوم حسب النوع (كغم)</legend>
+      ${purchasePrices.map(price => `<label>${productName(price)} · ${fmt(price)} للكيلو<input name="kg${price}" type="number" min=".001" max="10000" step=".001" inputmode="decimal" placeholder="الوزن بالكغم"></label>`).join('')}
       </fieldset>
       <label>رقم الوصل أو ملاحظة<input name="note" maxlength="300"></label>
       <div><div class="actions"><button type="button" id="meatScan">سكنر الوصل</button><button type="button" id="meatPick">اختيار صورة</button><button type="button" id="meatRemove" hidden>إزالة الصورة</button></div>
