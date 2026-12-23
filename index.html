@@ -396,7 +396,7 @@ if(profile?.role==='admin')render();
     const form=document.getElementById('cloudSpend');if(!form||form.querySelector('[name=payment_kind]'))return;
     const ps=profile.role==='admin'?db.parties.filter(p=>p.type==='debt'):await api('/rest/v1/rpc/awtar_accounts',{});
     form.insertAdjacentHTML('afterbegin',`<div><label>طريقة الشراء</label><select name="payment_kind"><option value="cash">نقدي — خصم من المصروف اليومي</option>${profile.role==='admin'||profile.debts_enabled?'<option value="credit">آجل — ترحيل إلى مكتب الديون</option>':''}</select></div><div id="receiptPartyBox" hidden><label>مكتب الديون</label><select name="receipt_party"><option value="">اختر المكتب</option>${ps.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>`);
-    form.insertAdjacentHTML('beforeend','<div><label>صورة الوصل — اختياري للمصروف النقدي (حتى 10 MB)</label><input name="receipt_file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.heic,.heif"></div><div><label>تصوير الوصل بالكاميرا</label><input name="receipt_camera" type="file" accept="image/*" capture="environment"></div><p class="muted">الآجل يضاف لدين المكتب مع الوصل دون خصم نقدي. المصروف النقدي ينحفظ بوصل أو بدون وصل، وينخصم من الرصيد بنفس الطريقة.</p>');
+    form.insertAdjacentHTML('beforeend','<div><label>صورة الوصل — اختياري للمصروف النقدي (حتى 10 MB)</label><input name="receipt_file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.heic,.heif"></div><div><label>تصوير الوصل بالسكنر</label><input name="receipt_camera" type="file" accept="image/*" capture="environment"></div><p class="muted">الآجل يضاف لدين المكتب مع الوصل دون خصم نقدي. المصروف النقدي ينحفظ بوصل أو بدون وصل، وينخصم من الرصيد بنفس الطريقة.</p>');
     const update=()=>{const credit=form.elements.payment_kind.value==='credit';document.getElementById('receiptPartyBox').hidden=!credit;form.elements.receipt_party.required=credit;form.querySelector('button[type=submit],button:not([type])').textContent=credit?'حفظ الآجل وترحيله للمكتب':'حفظ وخصم المبلغ';};
     form.elements.payment_kind.onchange=update;update();
     for(const name of ['receipt_file','receipt_camera'])form.elements[name].onchange=()=>{form.elements[name==='receipt_file'?'receipt_camera':'receipt_file'].value='';};
@@ -626,7 +626,7 @@ window.backAccounts=()=>{selectedAccount=null;accountMonth='';render();};
 window.accountMonthChanged=value=>{accountMonth=value;render();};
 function detail(p,isPartner){const rows=accountRows(p),adds=sum(p.movements.filter(m=>m.kind==='add')),pays=sum(p.movements.filter(m=>m.kind==='pay'));
 return `<section class="panel"><div class="topline"><h2>${esc(p.name)}</h2><button onclick="backAccounts()">رجوع للحسابات</button></div><p dir="ltr">${esc(p.phone||'')}</p><div class="actions">${phoneLink(p)}<button onclick="editAccount('${p.id}')">تعديل الاسم / الرقم</button>${isPartner?`<button onclick="accountShare('${p.id}')">إرسال الكشف واتساب</button>`:debtImageActions(p)}<button onclick="accountPrint('${p.id}')">طباعة الكشف</button><button data-invoice-party="${esc(p.id)}" type="button">📎 فواتير الحساب</button></div><div class="cards">${stat('إجمالي المبالغ المسجلة عليه',adds)}${stat('التسديد والمبالغ لصالحه',pays)}${stat(balance(p)>=0?'المتبقي عليه — كل الفترات':'المتبقي إله — كل الفترات',Math.abs(balance(p)))}${isPartner?stat('إجمالي السفري',sum(p.movements.filter(m=>m.category==='safri')))+stat('السحب النقدي',sum(p.movements.filter(m=>m.category==='cash')))+stat('المبالغ الأخرى عليه',sum(p.movements.filter(m=>m.category==='other')))+stat('مبالغ دفعها للمطعم',sum(p.movements.filter(m=>m.category==='funding'))):''}</div></section>
-<section class="panel"><h2>${isPartner?'تسجيل حركة':'تسجيل طلب أو تسديد'}</h2><form onsubmit="recordAccountMovement(event,'${p.id}')"><div><label>التاريخ</label><input name="date" type="date" value="${today()}" max="${today()}" required></div><div><label>الحركة</label><select name="category" onchange="accountCategoryChanged(this.form)">${(isPartner?['safri','cash','other','pay','funding']:['sale','pay']).map(k=>`<option value="${k}">${label[k]}</option>`).join('')}</select></div>${moneyField}<div><label>${isPartner?'التفاصيل / رقم الوصل':'تفاصيل الطلب أو الطاولة'}</label><input name="note" maxlength="300"></div>${isPartner?'':`<div data-sale-field><label for="customerOrder">رقم الطلب</label><input id="customerOrder" name="orderNumber" maxlength="40"></div><div data-sale-field><label for="customerTable">رقم الطاولة</label><input id="customerTable" name="tableNumber" maxlength="40"></div><div><label for="customerReceipt">رقم الوصل</label><input id="customerReceipt" name="receiptNumber" maxlength="40"></div>`}<div id="accountSaleBox" ${isPartner?'hidden':''}><label>احتساب المبيعات</label><select name="saleMode" required ${isPartner?'disabled':''}><option value="">اختر طريقة تسجيل البيع</option><option value="new">مبيعات جديدة لم تُسجّل — أضف بيعاً آجلاً</option><option value="recorded">مسجلة سابقاً كبيع آجل — لا تضفها مرة ثانية</option></select><p class="muted">إذا احتُسب الدين ضمن نقد مطابقة الكاشير، صحّح المطابقة أولاً؛ الدين ليس نقداً مستلماً.</p></div><div><label>صورة الوصل (اختياري)</label><input name="receipt" type="file" accept="image/*"><label>أو تصوير بالكاميرا</label><input name="camera" type="file" accept="image/*" capture="environment"></div>${isPartner?'<p class="muted" style="grid-column:1/-1">السفري يُسجّل بالمبلغ المتفق عليه (كلفة أو سعر بيع) ولا يُخصم نقداً. السحب النقدي ينقص الصندوق، والتسديد النقدي يزيده دون احتسابه مبيعات جديدة. المبلغ الذي يدفعه الشريك للمطعم هنا هو نقد يودعه بالصندوق؛ المصروف الذي يدفعه مباشرةً لمجهز يُسجّل «مبلغاً لصالحه بدون إيداع نقدي».</p>':''}${isPartner?'<div><label>عند مبلغ دفعه للمطعم</label><select name="fundingMode"><option value="cash">إيداع نقدي بالصندوق</option><option value="noncash">مبلغ لصالحه بدون إيداع نقدي</option></select></div>':''}<button type="submit">حفظ الحركة</button><p id="accountSaveStatus" role="status"></p></form></section>
+<section class="panel"><h2>${isPartner?'تسجيل حركة':'تسجيل طلب أو تسديد'}</h2><form onsubmit="recordAccountMovement(event,'${p.id}')"><div><label>التاريخ</label><input name="date" type="date" value="${today()}" max="${today()}" required></div><div><label>الحركة</label><select name="category" onchange="accountCategoryChanged(this.form)">${(isPartner?['safri','cash','other','pay','funding']:['sale','pay']).map(k=>`<option value="${k}">${label[k]}</option>`).join('')}</select></div>${moneyField}<div><label>${isPartner?'التفاصيل / رقم الوصل':'تفاصيل الطلب أو الطاولة'}</label><input name="note" maxlength="300"></div>${isPartner?'':`<div data-sale-field><label for="customerOrder">رقم الطلب</label><input id="customerOrder" name="orderNumber" maxlength="40"></div><div data-sale-field><label for="customerTable">رقم الطاولة</label><input id="customerTable" name="tableNumber" maxlength="40"></div><div><label for="customerReceipt">رقم الوصل</label><input id="customerReceipt" name="receiptNumber" maxlength="40"></div>`}<div id="accountSaleBox" ${isPartner?'hidden':''}><label>احتساب المبيعات</label><select name="saleMode" required ${isPartner?'disabled':''}><option value="">اختر طريقة تسجيل البيع</option><option value="new">مبيعات جديدة لم تُسجّل — أضف بيعاً آجلاً</option><option value="recorded">مسجلة سابقاً كبيع آجل — لا تضفها مرة ثانية</option></select><p class="muted">إذا احتُسب الدين ضمن نقد مطابقة الكاشير، صحّح المطابقة أولاً؛ الدين ليس نقداً مستلماً.</p></div><div><label>صورة الوصل (اختياري)</label><input name="receipt" type="file" accept="image/*"><label>أو تصوير بالسكنر</label><input name="camera" type="file" accept="image/*" capture="environment"></div>${isPartner?'<p class="muted" style="grid-column:1/-1">السفري يُسجّل بالمبلغ المتفق عليه (كلفة أو سعر بيع) ولا يُخصم نقداً. السحب النقدي ينقص الصندوق، والتسديد النقدي يزيده دون احتسابه مبيعات جديدة. المبلغ الذي يدفعه الشريك للمطعم هنا هو نقد يودعه بالصندوق؛ المصروف الذي يدفعه مباشرةً لمجهز يُسجّل «مبلغاً لصالحه بدون إيداع نقدي».</p>':''}${isPartner?'<div><label>عند مبلغ دفعه للمطعم</label><select name="fundingMode"><option value="cash">إيداع نقدي بالصندوق</option><option value="noncash">مبلغ لصالحه بدون إيداع نقدي</option></select></div>':''}<button type="submit">حفظ الحركة</button><p id="accountSaveStatus" role="status"></p></form></section>
 <section class="panel"><h2>كشف الحركات</h2><label>تصفية الشهر — اتركه فارغاً لكل الفترات</label><input type="month" value="${esc(accountMonth)}" onchange="accountMonthChanged(this.value)"><p class="muted">المبالغ بالأعلى لكل الفترات. ${!isPartner?'الحركات القديمة لم تُربط تلقائياً بالصندوق؛ لا تُعد تسجيل تسديد قديم موجود بالإيرادات.':''}</p>${movementTable(p,rows,true)}</section>`;}
 window.accountCategoryChanged=f=>{const box=f.querySelector('#accountSaleBox');if(box){const sale=f.elements.category.value==='sale';box.hidden=!sale;f.elements.saleMode.disabled=!sale;f.querySelectorAll('[data-sale-field]').forEach(field=>{field.hidden=!sale;field.querySelector('input').disabled=!sale;});}};
 function movementTable(p,rows,actions){let running=p.movements.filter(m=>accountMonth&&m.date.slice(0,7)<accountMonth).reduce((n,m)=>n+(m.kind==='add'?1:-1)*m.amount,0);return `<div class="scroll"><table><thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد عليه</th><th>التفاصيل</th>${actions?'<th>إجراء</th>':''}</tr></thead><tbody>${rows.map(m=>{running+=(m.kind==='add'?1:-1)*m.amount;return `<tr><td>${datefmt(m.date)}</td><td>${esc(label[m.category]||(m.kind==='add'?'إضافة سابقة':'تسديد سابق'))}</td><td>${fmt(m.amount)}</td><td>${fmt(running)}</td><td>${esc(m.note||'')}${m.cashEffect?'<br><small>مرتبط بالصندوق</small>':''}</td>${actions?`<td>${typeof m.receipt==='string'&&m.receipt.startsWith('data:image/jpeg;base64,')?`<button type="button" onclick="accountReceipt('${p.id}','${m.id}')" aria-label="تكبير صورة الوصل">${customerLedger(p)?`<img src="${esc(m.receipt)}" alt="صورة الوصل" loading="lazy" style="display:block;max-width:120px;max-height:96px;object-fit:contain">`:'صورة الوصل'}</button>`:''}${m.accountVersion?`<button class="danger" onclick="deleteAccountMovement('${p.id}','${m.id}')">حذف / تصحيح</button>`:'<small>حركة سابقة محفوظة</small>'}</td>`:''}</tr>`;}).join('')||'<tr><td colspan="6">لا توجد حركات</td></tr>'}</tbody></table></div>`;}
@@ -643,7 +643,7 @@ window.includeCustomer=async e=>{
  try{await commitAccounts(next);}catch(error){alert(error.message);}
 };
 window.editAccount=async pid=>{const p=db.parties.find(p=>p.id===pid);if(!p)return;const name=prompt('اسم صاحب الحساب',p.name);if(!name?.trim())return;const phone=prompt('رقم الهاتف',p.phone||'');if(phone===null)return;try{const next=structuredClone(db),q=next.parties.find(p=>p.id===pid);q.name=name.trim();q.phone=phone.trim();await commitAccounts(next);}catch(x){alert(x.message);}};
-async function receiptImage(file){if(!file)return '';if(!file.type.startsWith('image/'))throw Error('اختر صورة للوصل');if(file.size>15000000)throw Error('الصورة كبيرة، اختر صورة أقل من 15 ميغابايت');const url=URL.createObjectURL(file);try{const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=()=>j(Error('تعذّر فتح الصورة، جرّب JPG أو لقطة شاشة'));im.src=url;});const k=Math.min(1,1400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);const data=c.toDataURL('image/jpeg',.8);if(data.length>700000)throw Error('الصورة مفصلة وكبيرة. استخدم زر فواتير الحساب لحفظ الأصل، وسجّل الحركة بدون صورة.');return data;}finally{URL.revokeObjectURL(url);}}
+async function receiptImage(file){if(!file)return '';const scanned=await window.awtarScannedData?.(file,700000);if(scanned)return scanned;if(!file.type.startsWith('image/'))throw Error('اختر صورة للوصل');if(file.size>15000000)throw Error('الصورة كبيرة، اختر صورة أقل من 15 ميغابايت');const url=URL.createObjectURL(file);try{const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=()=>j(Error('تعذّر فتح الصورة، جرّب JPG أو لقطة شاشة'));im.src=url;});const k=Math.min(1,1400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);const data=c.toDataURL('image/jpeg',.8);if(data.length>700000)throw Error('الصورة مفصلة وكبيرة. استخدم زر فواتير الحساب لحفظ الأصل، وسجّل الحركة بدون صورة.');return data;}finally{URL.revokeObjectURL(url);}}
 function buildMovement(state,pid,values){const next=structuredClone(state),p=next.parties.find(p=>p.id===pid);if(!p||!(partner(p)||customer(p)))throw Error('الحساب غير موجود');const category=values.category,isPartner=partner(p);if(!(isPartner?['safri','cash','other','pay','funding']:['sale','pay']).includes(category))throw Error('نوع الحركة غير صحيح');if(!isPartner&&category==='sale'&&!['new','recorded'].includes(values.saleMode))throw Error('اختر هل البيع جديد أم مسجل كبيع آجل سابقاً');const amount=Number(values.amount);if(!Number.isSafeInteger(amount)||amount<=0)throw Error('أدخل مبلغاً صحيحاً أكبر من صفر');const mid=values.id||id(),kind=['pay','funding'].includes(category)?'pay':'add';if(p.movements.some(m=>m.id===mid))throw Error('الحركة مسجلة مسبقاً');const cashEffect=category==='cash'?-amount:category==='pay'||(category==='funding'&&values.fundingMode!=='noncash')?amount:0;
 const referenceFields={orderNumber:'طلب',tableNumber:'طاولة',receiptNumber:'وصل'};
 const reference={};
@@ -918,7 +918,9 @@ removeEntry=async function(key){
 </script>
 <style id="finance-scanner-style">dialog::backdrop{background:#0009}@media print{dialog[aria-label="سكانر الوصل"]{display:none!important}}</style><script id="finance-receipt-scanner">
 (function(){'use strict';
-
+const MAX_SIDE=2600, MAX_PIXELS=4000000;
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+const dimensions=(w,h)=>{const s=Math.min(1,MAX_SIDE/Math.max(w,h),Math.sqrt(MAX_PIXELS/(w*h)));return [Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s))];};
 function scanHomography(points){
  const target=[[0,0],[1,0],[1,1],[0,1]],m=[];
  target.forEach(([u,v],i)=>{const {x,y}=points[i];m.push([u,v,1,0,0,0,-x*u,-x*v,x],[0,0,0,u,v,1,-y*u,-y*v,y]);});
@@ -928,74 +930,154 @@ function scanHomography(points){
  for(let i=0;i<8;i++)if(i!==k){const f=m[i][k];for(let j=k;j<9;j++)m[i][j]-=f*m[k][j];}}
  return m.map(r=>r[8]);
 }
-function scanWarp(source,points,enhance){
+function sharpenAndLight(ctx,w,h,mode){
+ if(mode==='original')return;
+ // Estimate the local paper brightness from bright samples, not the text.
+ // Interpolation smooths the paper illumination while retaining colored ink.
+ const im=ctx.getImageData(0,0,w,h),d=im.data,step=clamp(Math.round(Math.min(w,h)/12),24,100);
+ const nx=Math.ceil(w/step)+1,ny=Math.ceil(h/step)+1,bg=new Float32Array(nx*ny*3);
+ const radius=Math.max(16,Math.round(step*.65)),stride=Math.max(2,Math.round(radius/6));
+ for(let gy=0;gy<ny;gy++)for(let gx=0;gx<nx;gx++){
+  const cx=Math.min(w-1,gx*step),cy=Math.min(h-1,gy*step),samples=[[],[],[]];
+  for(let y=Math.max(0,cy-radius);y<=Math.min(h-1,cy+radius);y+=stride)for(let x=Math.max(0,cx-radius);x<=Math.min(w-1,cx+radius);x+=stride){
+    const i=(y*w+x)*4;for(let c=0;c<3;c++)samples[c].push(d[i+c]);
+  }
+  for(let c=0;c<3;c++){const a=samples[c].sort((a,b)=>a-b);bg[(gy*nx+gx)*3+c]=Math.max(65,a[Math.floor((a.length-1)*.72)]||255);}
+ }
+ const tone=new Uint8ClampedArray(d.length);
+ for(let y=0;y<h;y++){let gy=Math.floor(y/step),fy=y/step-gy;
+  for(let x=0;x<w;x++){const gx=Math.floor(x/step),fx=x/step-gx,bi=(gy*nx+gx)*3,i=(y*w+x)*4;
+   for(let c=0;c<3;c++){const p=bg[bi+c]*(1-fx)*(1-fy)+bg[bi+3+c]*fx*(1-fy)+bg[bi+nx*3+c]*(1-fx)*fy+bg[bi+(nx+1)*3+c]*fx*fy;
+    // Restrict lift on dark originals and preserve all ink color channels.
+    const norm=clamp(d[i+c]*255/p,0,255);
+    tone[i+c]=clamp((norm-8)*1.075,0,255);
+   }
+   if(mode==='mono'){const v=.299*tone[i]+.587*tone[i+1]+.114*tone[i+2];const z=clamp((v-128)*1.22+128,0,255);tone[i]=tone[i+1]=tone[i+2]=z;}
+   tone[i+3]=255;
+  }
+ }
+ const stride4=w*4;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const i=(y*w+x)*4;
+   for(let c=0;c<3;c++){const j=i+c,v=tone[j];if(x===0||x===w-1||y===0||y===h-1){d[j]=v;continue;}
+     const blur=(tone[j-4]+tone[j+4]+tone[j-stride4]+tone[j+stride4])/4;
+     const edge=v-blur;d[j]=clamp(v+(Math.abs(edge)>3?clamp(edge*.55,-28,28):0),0,255);
+   }d[i+3]=255;
+ }
+ ctx.putImageData(im,0,0);
+}
+function scanWarp(source,points,mode){
  for(let i=0;i<4;i++){const a=points[i],b=points[(i+1)%4],c=points[(i+2)%4];if((b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x)<20)throw Error('خلّي الزوايا بالترتيب حول الوصل بدون تقاطع');}
  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
- const w=Math.round(Math.max(dist(points[0],points[1]),dist(points[3],points[2]))),h=Math.round(Math.max(dist(points[0],points[3]),dist(points[1],points[2])));
+ const [w,h]=dimensions(Math.max(dist(points[0],points[1]),dist(points[3],points[2])),Math.max(dist(points[0],points[3]),dist(points[1],points[2])));
  if(w<30||h<30)throw Error('المساحة صغيرة؛ وسّع حدود الوصل');
  const out=document.createElement('canvas');out.width=w;out.height=h;
- const ctx=out.getContext('2d'),src=source.getContext('2d').getImageData(0,0,source.width,source.height),dst=ctx.createImageData(w,h),a=scanHomography(points);
+ const ctx=out.getContext('2d',{willReadFrequently:true}),src=source.getContext('2d',{willReadFrequently:true}).getImageData(0,0,source.width,source.height),dst=ctx.createImageData(w,h),a=scanHomography(points),sw=source.width,sh=source.height,s=src.data,d=dst.data;
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const u=x/(w-1),v=y/(h-1),z=a[6]*u+a[7]*v+1;
- const sx=Math.max(0,Math.min(source.width-1,(a[0]*u+a[1]*v+a[2])/z)),sy=Math.max(0,Math.min(source.height-1,(a[3]*u+a[4]*v+a[5])/z)),ix=Math.floor(sx),iy=Math.floor(sy),fx=sx-ix,fy=sy-iy,k=(y*w+x)*4;
- for(let c=0;c<3;c++){const at=(xx,yy)=>src.data[(Math.min(source.height-1,yy)*source.width+Math.min(source.width-1,xx))*4+c];
- let n=at(ix,iy)*(1-fx)*(1-fy)+at(ix+1,iy)*fx*(1-fy)+at(ix,iy+1)*(1-fx)*fy+at(ix+1,iy+1)*fx*fy;dst.data[k+c]=enhance?Math.max(0,Math.min(255,(n-128)*1.18+140)):n;}dst.data[k+3]=255;}
- ctx.putImageData(dst,0,0);return out;
+ const sx=clamp((a[0]*u+a[1]*v+a[2])/z,0,sw-1),sy=clamp((a[3]*u+a[4]*v+a[5])/z,0,sh-1),ix=Math.floor(sx),iy=Math.floor(sy),fx=sx-ix,fy=sy-iy,k=(y*w+x)*4;
+ const p=(iy*sw+ix)*4,q=(iy*sw+Math.min(sw-1,ix+1))*4,r=(Math.min(sh-1,iy+1)*sw+ix)*4,t=(Math.min(sh-1,iy+1)*sw+Math.min(sw-1,ix+1))*4;
+ for(let c=0;c<3;c++)d[k+c]=s[p+c]*(1-fx)*(1-fy)+s[q+c]*fx*(1-fy)+s[r+c]*(1-fx)*fy+s[t+c]*fx*fy;d[k+3]=255;}
+ ctx.putImageData(dst,0,0);sharpenAndLight(ctx,w,h,mode);return out;
+}
+function suggestCorners(source){
+ const sample=document.createElement('canvas'),s=Math.min(1,240/Math.max(source.width,source.height));sample.width=Math.round(source.width*s);sample.height=Math.round(source.height*s);
+ const c=sample.getContext('2d',{willReadFrequently:true});c.drawImage(source,0,0,sample.width,sample.height);const w=sample.width,h=sample.height,d=c.getImageData(0,0,w,h).data;let minX=w,minY=h,maxX=-1,maxY=-1;
+ // Conservative bounds only; user reviews/adjusts every corner before approval.
+ const rows=new Uint16Array(h),cols=new Uint16Array(w);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;if(Math.min(d[i],d[i+1],d[i+2])>155&&Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2])<65){rows[y]++;cols[x]++;}}
+ for(let x=0;x<w;x++)if(cols[x]>=h*.14){minX=Math.min(minX,x);maxX=Math.max(maxX,x);}
+ for(let y=0;y<h;y++)if(rows[y]>=w*.14){minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
+ if(maxX-minX<w*.35||maxY-minY<h*.35||(maxX-minX)*(maxY-minY)>w*h*.94)return null;
+ const l=clamp((minX-5)/s,0,source.width-1),t=clamp((minY-5)/s,0,source.height-1),r=clamp((maxX+5)/s,0,source.width-1),b=clamp((maxY+5)/s,0,source.height-1);
+ return [{x:l,y:t},{x:r,y:t},{x:r,y:b},{x:l,y:b}];
 }
 function scanFinanceImage(source){return new Promise(resolve=>{
- const root=document.createElement('dialog');root.style.cssText='padding:0;border:0;border-radius:16px;width:min(510px,96vw);max-height:94dvh;background:#fff;color:#172e58;';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','سكانر الوصل');
- root.innerHTML='<div class="modal" style="padding:18px;max-height:90dvh;overflow:auto" dir="rtl"><h2>سكانر الوصل</h2><p>اسحب الدوائر الأربع على زوايا الوصل، ثم اضغط قص ومعاينة.</p><canvas style="width:100%;display:block;touch-action:none;direction:ltr;border-radius:8px"></canvas><label><input type="checkbox" style="width:auto" checked> تحسين وضوح الوصل</label><p role="status"></p><div class="actions"><button type="button" data-action="preview" class="primary">قص ومعاينة</button><button type="button" data-action="reset">إعادة التحديد</button><button type="button" data-action="save" class="primary" disabled>اعتماد الصورة</button><button type="button" data-action="cancel">إلغاء</button></div></div>';
- document.body.append(root);root.showModal();
- const cv=root.querySelector('canvas'),cx=cv.getContext('2d'),status=root.querySelector('[role=status]'),save=root.querySelector('[data-action=save]'),enhance=root.querySelector('input');
- cv.width=source.width;cv.height=source.height;let points,drag=-1,result=null;
- const draw=()=>{cx.clearRect(0,0,cv.width,cv.height);cx.drawImage(result||source,0,0,cv.width,cv.height);if(result)return;
- cx.fillStyle='#0006';cx.beginPath();cx.rect(0,0,cv.width,cv.height);cx.moveTo(points[0].x,points[0].y);for(let i=3;i>=0;i--)cx.lineTo(points[i].x,points[i].y);cx.closePath();cx.fill('evenodd');
- const r=cv.width/22;cx.strokeStyle='#00ddff';cx.lineWidth=cv.width/200;cx.beginPath();points.forEach((p,i)=>i?cx.lineTo(p.x,p.y):cx.moveTo(p.x,p.y));cx.closePath();cx.stroke();
- points.forEach((p,i)=>{cx.beginPath();cx.arc(p.x,p.y,r,0,Math.PI*2);cx.fillStyle='#1455e8';cx.fill();cx.strokeStyle='#fff';cx.stroke();cx.fillStyle='#fff';cx.font='bold '+r+'px sans-serif';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(i+1,p.x,p.y);});};
- const reset=()=>{result=null;save.disabled=true;points=[{x:0,y:0},{x:cv.width-1,y:0},{x:cv.width-1,y:cv.height-1},{x:0,y:cv.height-1}];status.textContent='حدد الزوايا يدوياً على حدود الورقة.';draw();};
- const pos=e=>{const r=cv.getBoundingClientRect();return {x:Math.max(0,Math.min(cv.width-1,(e.clientX-r.left)*cv.width/r.width)),y:Math.max(0,Math.min(cv.height-1,(e.clientY-r.top)*cv.height/r.height))};};
- cv.onpointerdown=e=>{if(result)return;const p=pos(e);drag=points.reduce((best,q,i)=>Math.hypot(q.x-p.x,q.y-p.y)<Math.hypot(points[best].x-p.x,points[best].y-p.y)?i:best,0);cv.setPointerCapture(e.pointerId);points[drag]=p;draw();};
+ const root=document.createElement('dialog');root.style.cssText='padding:0;border:0;border-radius:16px;width:min(560px,96vw);max-height:94dvh;background:#fff;color:#172b29;';root.setAttribute('aria-label','سكانر الوصل');
+ root.innerHTML='<div style="padding:14px;max-height:90dvh;overflow:auto" dir="rtl"><h2>سكنر الوصل — وضوح عالي</h2><p>حدد الزوايا ثم قص الورقة وراجع الكتابة.</p><div data-viewport style="width:100%;max-height:42vh;overflow:auto;background:#e9efed;border-radius:8px"><canvas style="display:block;touch-action:none;direction:ltr;margin:auto"></canvas></div><label>طريقة الوضوح</label><select data-mode><option value="color">ألوان واضحة وإزالة الظلال</option><option value="mono">أبيض وأسود — نص أوضح</option><option value="original">الألوان الأصلية بدون فلتر</option></select><p role="status" aria-live="polite"></p><div class="actions" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;position:sticky;bottom:0;background:#fff;padding:7px 0"><button type="button" data-action="auto">تحديد تلقائي</button><button type="button" data-action="preview">قص ومعاينة</button><button type="button" data-action="zoom" disabled>تكبير المعاينة</button><button type="button" data-action="reset">إعادة التحديد</button><button type="button" data-action="save" disabled>اعتماد الصورة</button><button type="button" data-action="cancel">إلغاء</button></div></div>';
+ root.querySelectorAll('[data-action]').forEach(b=>{b.style.minHeight='42px';b.style.padding='7px 5px';});
+ const before=document.activeElement;document.body.append(root);root.showModal();
+ const cv=root.querySelector('canvas'),cx=cv.getContext('2d'),viewport=root.querySelector('[data-viewport]'),status=root.querySelector('[role=status]'),save=root.querySelector('[data-action=save]'),zoom=root.querySelector('[data-action=zoom]'),mode=root.querySelector('[data-mode]');
+ let points,drag=-1,result=null,zoomed=false,finished=false,working=false;
+ const full=()=>[{x:0,y:0},{x:source.width-1,y:0},{x:source.width-1,y:source.height-1},{x:0,y:source.height-1}];
+ const draw=()=>{const im=result||source;cv.width=im.width;cv.height=im.height;
+   const maxWidth=Math.max(100,viewport.clientWidth||320),maxHeight=Math.max(150,Math.floor(window.innerHeight*.40));
+   const scale=zoomed&&result?Math.max(1,maxWidth/im.width):Math.min(maxWidth/im.width,maxHeight/im.height);
+   cv.style.width=Math.round(im.width*scale)+'px';cv.style.height=Math.round(im.height*scale)+'px';cv.style.touchAction=result?'pan-x pan-y':'none';
+   cx.drawImage(im,0,0);if(result)return;
+   cx.fillStyle='#0005';cx.beginPath();cx.rect(0,0,cv.width,cv.height);cx.moveTo(points[0].x,points[0].y);for(let i=3;i>=0;i--)cx.lineTo(points[i].x,points[i].y);cx.closePath();cx.fill('evenodd');
+   const r=Math.max(10,Math.min(cv.width,cv.height)*.035);
+   cx.strokeStyle='#00d9ff';cx.lineWidth=Math.max(2,r*.13);cx.beginPath();points.forEach((p,i)=>i?cx.lineTo(p.x,p.y):cx.moveTo(p.x,p.y));cx.closePath();cx.stroke();
+   points.forEach((p,i)=>{cx.beginPath();cx.arc(p.x,p.y,r,0,Math.PI*2);cx.fillStyle='#12665d';cx.fill();cx.strokeStyle='#fff';cx.stroke();cx.fillStyle='#fff';cx.font='bold '+r+'px sans-serif';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(i+1,p.x,p.y);});
+ };
+ const reset=(auto=false)=>{result=null;zoomed=false;zoom.disabled=save.disabled=true;zoom.textContent='تكبير المعاينة';points=auto?suggestCorners(source)||full():full();status.textContent=auto?'حدود مقترحة؛ عدّل الزوايا إذا احتجت.':'اسحب الدوائر الأربع إلى زوايا الوصل.';draw();};
+ const pos=e=>{const r=cv.getBoundingClientRect();return {x:clamp((e.clientX-r.left)*source.width/r.width,0,source.width-1),y:clamp((e.clientY-r.top)*source.height/r.height,0,source.height-1)};};
+ cv.onpointerdown=e=>{if(result||working)return;const p=pos(e);drag=points.reduce((best,q,i)=>Math.hypot(q.x-p.x,q.y-p.y)<Math.hypot(points[best].x-p.x,points[best].y-p.y)?i:best,0);cv.setPointerCapture(e.pointerId);points[drag]=p;draw();};
  cv.onpointermove=e=>{if(drag<0)return;points[drag]=pos(e);draw();};cv.onpointerup=cv.onpointercancel=()=>{drag=-1;};
- enhance.onchange=()=>{if(result){result=null;save.disabled=true;draw();}};
- root.querySelector('[data-action=preview]').onclick=()=>{try{result=scanWarp(source,points,enhance.checked);draw();save.disabled=false;status.textContent='معاينة الوصل بعد القص وتصحيح الميلان. اضغط اعتماد الصورة أو إعادة التحديد.';}catch(e){status.textContent=e.message;}};
- root.querySelector('[data-action=reset]').onclick=reset;
- const previous=document.activeElement;const close=(value=null)=>{root.close();root.remove();if(previous?.isConnected)previous.focus();resolve(value);};root.addEventListener('cancel',e=>{e.preventDefault();close();});
- root.querySelector('[data-action=cancel]').onclick=close;
- save.onclick=()=>{if(result)close(result);};
- root.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();close();}};reset();root.querySelector('button').focus();
-});}
-
-const scannedInputs=new WeakSet(),scanningForms=new WeakSet();
+ const preview=async()=>{if(working)return;working=true;save.disabled=zoom.disabled=true;status.textContent='جارٍ تحسين الوضوح…';await new Promise(r=>setTimeout(r,30));if(finished)return;
+  try{result=scanWarp(source,points,mode.value);zoomed=false;draw();save.disabled=zoom.disabled=false;status.textContent='راجع الصورة، وتأكد من كل الأرقام والتواقيع قبل اعتمادها.';}catch(e){result=null;draw();status.textContent=e.message;}finally{working=false;}
+ };
+ mode.onchange=()=>{if(result)void preview();};root.querySelector('[data-action=preview]').onclick=preview;
+ root.querySelector('[data-action=auto]').onclick=()=>{if(!working)reset(true);};
+ root.querySelector('[data-action=reset]').onclick=()=>{if(!working)reset(false);};
+ zoom.onclick=()=>{if(!result)return;zoomed=!zoomed;zoom.textContent=zoomed?'تصغير المعاينة':'تكبير المعاينة';draw();};
+ const close=(value=null)=>{if(finished)return;finished=true;root.close();root.remove();if(before?.isConnected)before.focus();resolve(value);};
+ root.addEventListener('cancel',e=>{e.preventDefault();close();});root.querySelector('[data-action=cancel]').onclick=()=>close();save.onclick=()=>{if(result&&!working)close(result);};reset(false);
+ });}
+async function encodeJpeg(canvas,maxBytes){
+ let c=canvas;
+ for(let i=0;i<5;i++){
+  for(const q of [.93,.86,.78,.68,.57]){const blob=await new Promise(res=>c.toBlob(res,'image/jpeg',q));if(blob&&blob.size<=maxBytes)return blob;}
+  const out=document.createElement('canvas');out.width=Math.max(1,Math.round(c.width*.84));out.height=Math.max(1,Math.round(c.height*.84));out.getContext('2d').drawImage(c,0,0,out.width,out.height);c=out;
+ }
+ throw Error('الصورة كبيرة؛ قرّب الكاميرا على الوصل وأعد المحاولة.');
+}
+function maxBytes(input){
+ if(input.name==='receipt'||(input.name==='camera'&&!input.form?.id?.includes('meat')&&input.form?.elements?.receipt))return 510000;
+ if(input.name==='picker'||(input.name==='camera'&&input.form?.elements?.picker))return 1300000;
+ if(input.id.startsWith('awtarCashReceiptPhoto'))return 1450000;
+ return 2400000;
+}
+const scannedInputs=new WeakSet(),scanningForms=new WeakSet(),beforeSelection=new WeakMap();
+let scanning=false;
+function setFiles(input,files){const transfer=new DataTransfer();files.forEach(f=>transfer.items.add(f));input.files=transfer.files;}
 document.addEventListener('submit',event=>{
- if(scanningForms.has(event.target)){event.preventDefault();event.stopImmediatePropagation();alert('أكمل قص الوصل أو ألغِ السكانر أولاً.');}
+ if(scanningForms.has(event.target)){event.preventDefault();event.stopImmediatePropagation();alert('أكمل قص الوصل أو ألغِ السكنر أولاً.');}
 },true);
+document.addEventListener('click',e=>{if(e.target instanceof HTMLInputElement&&e.target.type==='file')beforeSelection.set(e.target,[...e.target.files]);},true);
 document.addEventListener('change',async event=>{
  const input=event.target;
  if(!(input instanceof HTMLInputElement)||input.type!=='file'||scannedInputs.has(input))return;
  const files=[...input.files],images=files.filter(f=>f.type.startsWith('image/')||/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name));
+ const previous=beforeSelection.get(input)||[];beforeSelection.delete(input);
  if(!images.length)return;
  event.stopImmediatePropagation();
- const form=input.form;if(form)scanningForms.add(form);
+ if(scanning){try{setFiles(input,previous);}catch(_){input.value='';}return;}
+ const form=input.form;if(form)scanningForms.add(form);scanning=true;
  const urlList=[];let cancelled=false;
  try{
   const processed=[];
   for(const file of files){
    if(!images.includes(file)){processed.push(file);continue;}
+   if(file.size>15000000)throw Error('اختَر صورة أقل من 15 ميغابايت.');
    const url=URL.createObjectURL(file);urlList.push(url);const im=new Image();
    await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=()=>reject(Error('تعذّر فتح الصورة؛ جرّب صورة JPG أو لقطة شاشة.'));im.src=url;});
-   const k=Math.min(1,1800/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));
-   const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);
+   const [w,h]=dimensions(im.naturalWidth,im.naturalHeight),c=document.createElement('canvas');c.width=w;c.height=h;
+   const ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(im,0,0,w,h);
    const result=await scanFinanceImage(c);if(!result){cancelled=true;break;}
-   const blob=await new Promise(resolve=>result.toBlob(resolve,'image/jpeg',.88));if(!blob)throw Error('تعذّر تجهيز الوصل، جرّب مرة ثانية.');
-   processed.push(new File([blob],file.name.replace(/\.[^.]+$/,'')+'-scan.jpg',{type:'image/jpeg',lastModified:Date.now()}));
+   const blob=await encodeJpeg(result,maxBytes(input));processed.push(new File([blob],file.name.replace(/\.[^.]+$/,'')+'-scan.jpg',{type:'image/jpeg',lastModified:Date.now()}));
   }
   if(!input.isConnected)return;
-  if(cancelled){input.value='';return;}
-  const transfer=new DataTransfer();processed.forEach(file=>transfer.items.add(file));input.files=transfer.files;
+  if(cancelled){setFiles(input,previous);return;}
+  setFiles(input,processed);
   scannedInputs.add(input);try{input.dispatchEvent(new Event('change',{bubbles:true}));}finally{scannedInputs.delete(input);}
- }catch(error){input.value='';alert(error.message);}
- finally{urlList.forEach(url=>URL.revokeObjectURL(url));if(form)scanningForms.delete(form);}
+ }catch(error){try{setFiles(input,previous);}catch(_){input.value='';}alert(error.message);}
+ finally{urlList.forEach(url=>URL.revokeObjectURL(url));if(form)scanningForms.delete(form);scanning=false;}
 },true);
-
+// Downstream handlers may reuse the optimized JPEG without resizing twice.
+window.awtarScannedData=async(file,limit)=>{
+ if(!file||file.type!=='image/jpeg'||!/-scan\.jpg$/i.test(file.name)||4*Math.ceil(file.size/3)+23>limit)return null;
+ return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(typeof r.result==='string'&&r.result.startsWith('data:image/jpeg;base64,')?r.result:null);r.onerror=reject;r.readAsDataURL(file);});
+};
 })();
 </script><style>
 .debt-account > details > summary {
@@ -1067,7 +1149,7 @@ document.addEventListener('change',async event=>{
   }, true);
 })();
 </script>
-<script src="meat-ledger.js?v=20261223-half-lamb1"></script>
+<script src="meat-ledger.js?v=20261223-scan2"></script>
 <script>
 'use strict';
 (() => {
@@ -1299,7 +1381,24 @@ document.addEventListener('change',async event=>{
   sharedRows=function(){
     return addPhotoActions(renderLedger.apply(this,arguments));
   };
+  const previousEntryTable=entryTable;
+  entryTable=function(rows,canDelete){
+    const html=previousEntryTable.apply(this,arguments);
+    if(!canDelete||!isAdmin()||!rows.some(e=>e.type==='expense'&&uuid.test(e.id||'')))return html;
+    const template=document.createElement('template');template.innerHTML=html;
+    const trs=template.content.querySelectorAll('tbody tr');
+    rows.forEach((entry,i)=>{
+      if(entry.type!=='expense'||!uuid.test(entry.id||''))return;
+      const cell=trs[i]?.cells?.[6];if(!cell)return;
+      const b=document.createElement('button');b.type='button';b.className='no-print light';
+      b.dataset.cashReceiptPhoto=entry.id;b.dataset.receiptLabel=[entry.category,datefmt(entry.date),fmt(entry.amount)].join(' · ');
+      b.textContent='سكنر / عرض الوصل';b.style.cssText='display:block;min-height:44px;margin-top:6px';cell.append(b);
+    });
+    return template.innerHTML;
+  };
+
   async function smallJpeg(file){
+    const scanned=await window.awtarScannedData?.(file,2000000);if(scanned)return scanned.split(',')[1];
     if(!file||file.size>12*1024*1024||!file.type.startsWith('image/'))throw Error('اختر صورة بحجم 12 ميغابايت أو أقل.');
     const url=URL.createObjectURL(file);
     try{
@@ -1336,7 +1435,7 @@ document.addEventListener('change',async event=>{
       '<p data-entry></p><p>الصورة تنحفظ على نفس المصروف، بدون تغيير المبلغ أو الرصيد.</p>'+
       '<form><fieldset style="padding:0;border:0" disabled>'+
       '<label for="awtarCashReceiptPhotoGallery">اختيار صورة من الاستوديو</label><input id="awtarCashReceiptPhotoGallery" type="file" accept="image/*">'+
-      '<label for="awtarCashReceiptPhotoCamera">تصوير الوصل</label><input id="awtarCashReceiptPhotoCamera" type="file" accept="image/*" capture="environment">'+
+      '<label for="awtarCashReceiptPhotoCamera">تصوير الوصل بالسكنر</label><input id="awtarCashReceiptPhotoCamera" type="file" accept="image/*" capture="environment">'+
       '<button type="submit" disabled style="min-height:44px">حفظ الوصل</button></fieldset></form>'+
       '<p role="status" aria-live="polite">جارٍ تحميل الوصل…</p>'+
       '<img hidden alt="صورة وصل المصروف" style="max-width:100%;max-height:38vh;object-fit:contain">'+
@@ -1344,7 +1443,7 @@ document.addEventListener('change',async event=>{
     try{
       const e=JSON.parse(button.parentElement.querySelector('[data-expense-receipt]').dataset.expenseReceipt);
       dialog.querySelector('[data-entry]').textContent=[e.category,datefmt(e.date),fmt(e.amount)].join(' · ');
-    }catch(_){}
+    }catch(_){dialog.querySelector('[data-entry]').textContent=button.dataset.receiptLabel||'';}
     const form=dialog.querySelector('form'), fields=dialog.querySelector('fieldset'),
       status=dialog.querySelector('[role=status]'), img=dialog.querySelector('img'),
       save=form.querySelector('[type=submit]'), close=dialog.querySelector('[data-close]');

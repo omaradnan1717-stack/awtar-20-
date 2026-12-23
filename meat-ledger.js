@@ -810,6 +810,8 @@
   };
 
   async function preparePhoto(file, scan) {
+    const scanned=await window.awtarScannedData?.(file,1800000);
+    if(scanned)return {data:scanned,cropped:true};
     if (file.size > 15000000) throw Error('اختَر صورة أقل من 15 ميغابايت.');
     const url = URL.createObjectURL(file);
     try {
