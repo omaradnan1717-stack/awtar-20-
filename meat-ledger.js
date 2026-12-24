@@ -477,7 +477,13 @@
             ${lines.length > 1 ? `<p>مجموع الوصل <strong>${fmt(totalAmount(lines))}</strong></p>` : ''}
             ${row.note ? '<p>' + esc(row.note) + '</p>' : ''}
             <div data-meat-receipt="${esc(row.id)}">جارٍ تحميل صورة الوصل…</div>
-            <button type="button" class="danger" data-meat-delete="${esc(row.receipt_group_id || row.id)}">حذف الوصل</button></article>`;
+            <div class="actions"><button type="button" class="light" data-meat-edit-date="${esc(row.receipt_group_id || row.id)}">تعديل تاريخ الوصل</button>
+            <button type="button" class="danger" data-meat-delete="${esc(row.receipt_group_id || row.id)}">حذف الوصل</button></div>
+            <form data-meat-date-form hidden style="margin-top:10px">
+              <label>التاريخ الصحيح<input name="correctedDate" type="date" required value="${esc(row.purchase_date)}" max="${today()}"></label>
+              <div class="actions"><button type="submit">حفظ التاريخ</button><button type="button" class="light" data-meat-date-cancel>إلغاء</button></div>
+              <p role="status"></p>
+            </form></article>`;
           }).join('') || '<p>ماكو قيود لهذا اليوم.</p>'}</div>
           </details>`;
       }).join('') || '<p>ماكو قيود لهالشهر.</p>';
@@ -584,6 +590,12 @@
           supplier.onchange();
           list.querySelector('details')?.scrollIntoView({block:'start'});
         };
+      }
+      for (const button of list.querySelectorAll('[data-meat-edit-date]')) {
+        const form = button.closest('article').querySelector('[data-meat-date-form]');
+        button.onclick = () => { if (!sending && isAdmin()) { form.hidden = !form.hidden; if (!form.hidden) form.elements.correctedDate.focus(); } };
+        form.querySelector('[data-meat-date-cancel]').onclick = () => { if (!sending) form.hidden = true; };
+        form.onsubmit = event => { event.preventDefault(); correctReceiptDate(button.dataset.meatEditDate, form); };
       }
       for (const button of list.querySelectorAll('[data-meat-delete]')) {
         button.onclick = () => deleteReceipt(button);
@@ -723,6 +735,63 @@
         }
       };
     }
+    async function correctReceiptDate(key, form) {
+      if (!isAdmin() || sending || !form.reportValidity()) return;
+      const lines = records.filter(row => (row.receipt_group_id || row.id) === key);
+      const first = lines[0];
+      const date = form.elements.correctedDate.value;
+      const status = form.querySelector('[role=status]');
+      const submit = form.querySelector('[type=submit]');
+      if (!first || !lines.every(row => row.purchase_date === first.purchase_date)) {
+        status.textContent = 'هذا الوصل يحتوي تواريخ مختلفة؛ حدّث الكشف وراجعه.';
+        return;
+      }
+      const oldDate = first.purchase_date;
+      if (date === oldDate) { status.textContent = 'التاريخ لم يتغير.'; return; }
+      try {
+        finance.ensureDate(date);
+        if (oldDate <= today()) finance.ensureDate(oldDate);
+      } catch (error) { status.textContent = error.message; return; }
+      const crossMonth = date.slice(0,7) !== oldDate.slice(0,7);
+      const warning = crossMonth ? ' سينتقل مبلغ الشراء إلى الشهر الصحيح، دون تغيير أي تسديد سابق. راجع رصيد الشهرين.' : '';
+      if (!confirm('تعديل تاريخ الوصل (' + fmt(totalAmount(lines)) + ') من ' + datefmt(oldDate) + ' إلى ' + datefmt(date) + '؟' + warning)) return;
+      const filter = first.receipt_group_id
+        ? '&receipt_group_id=eq.' + encodeURIComponent(first.receipt_group_id)
+        : '&id=eq.' + encodeURIComponent(first.id);
+      const path = endpoint + '?select=id,purchase_date,receipt_group_id' + filter;
+      const ids = lines.map(row => row.id).sort();
+      const exact = (rows, expected) => Array.isArray(rows) &&
+        rows.length === ids.length && rows.every(row => row.purchase_date === expected) &&
+        rows.map(row => row.id).sort().every((id, index) => id === ids[index]);
+      sending = submit.disabled = true;
+      status.textContent = 'جارٍ حفظ التاريخ…';
+      let saved = false;
+      try {
+        const current = await api(path);
+        if (!exact(current, oldDate)) throw Error('تغيّر الوصل. حدّث الكشف قبل التعديل.');
+        try {
+          const changed = await api(path + '&purchase_date=eq.' + encodeURIComponent(oldDate), {purchase_date: date}, 'PATCH');
+          if (!exact(changed, date)) throw Error('تعذّر تأكيد تعديل جميع بنود الوصل.');
+        } catch (error) {
+          // A lost response can mean the date was saved. Verify the same receipt; never insert again.
+          const confirmed = await api(path);
+          if (!exact(confirmed, date)) throw error;
+        }
+        saved = true;
+        deleteStatus.textContent = 'تم تعديل تاريخ الوصل إلى ' + datefmt(date) + ' بدون تغيير المبلغ أو الصورة.';
+        if (crossMonth) {
+          [year.value, month.value] = date.slice(0,7).split('-');
+        }
+        openDays.set(date, true);
+      } catch (error) {
+        status.textContent = 'تعذّر تأكيد التعديل: ' + error.message + ' — حدّث الكشف قبل المحاولة.';
+        deleteStatus.textContent = status.textContent;
+      } finally {
+        sending = submit.disabled = false;
+        if (list.isConnected && saved) await refresh();
+      }
+    }
+
     async function deleteReceipt(button) {
       if (!isAdmin() || sending) return;
       const key = button.dataset.meatDelete;
