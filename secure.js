@@ -223,7 +223,12 @@ async function sharedDaily() {
       top.onsubmit = e => recordFund(e, 'topup');
       document.getElementById('fundTopups').onclick = cancelFundTopup;
     }
-    dailyPoll = setInterval(refreshFund, 10000);
+    let pollActive = false;
+    dailyPoll = setInterval(async () => {
+      if (pollActive || document.hidden || document.getElementById('busy')) return;
+      pollActive = true;
+      try { await refreshFund(); } finally { pollActive = false; }
+    }, 15000);
   } catch (x) {
     alert(x.message);
   } finally {
@@ -829,32 +834,49 @@ sharedDaily = async function () {
 async function changeOpeningBalance(e) {
   e.preventDefault();
   if (profile?.role !== 'admin') return;
-
   const form = e.target;
+  if (form.dataset.sending) return;
   const value = new FormData(form).get('opening');
   const amount = Number(value);
-
-  if (!String(value).trim() ||
-      !Number.isSafeInteger(amount) || amount < 0)
+  if (!String(value).trim() || !Number.isSafeInteger(amount) || amount < 0)
     return alert('اكتب مبلغاً صحيحاً');
-
-  if (!confirm('تغيير الرصيد الافتتاحي إلى ' + fmt(amount) + '؟'))
-    return;
-
+  if (!confirm('تغيير الرصيد الافتتاحي إلى ' + fmt(amount) + '؟')) return;
+  const date = awtarToday();
+  const key = 'awtar_opening_pending_' + (session?.user?.id || profile?.name || '') + '_' + date;
+  let pending;
+  try { pending = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch (_) {}
+  if (!pending || pending.amount !== amount) {
+    pending = { amount, request_id: crypto.randomUUID() };
+    try { sessionStorage.setItem(key, JSON.stringify(pending)); } catch (_) {}
+  }
+  form.dataset.sending = '1';
   busy(true);
+  let saved = false;
   try {
-    await api('/rest/v1/rpc/awtar_cash_opening', {
-      request_id: crypto.randomUUID(),
-      new_opening: amount
+    const result = await api('/rest/v1/rpc/awtar_cash_opening', {
+      request_id: pending.request_id, new_opening: amount
     });
-
+    if (result?.date !== date || Number(result?.after) !== amount)
+      throw Error('الرد لا يطابق العهدة المطلوبة');
+    saved = true;
+    try { sessionStorage.removeItem(key); } catch (_) {}
     form.reset();
-    await refreshAdmin();
-    await refreshFund();
+    // A slow refresh must not be reported as a failed save.
     alert('تم حفظ الرصيد الافتتاحي');
+    if (result.entries_unchanged === true && result.dailyFund && revision === result.previous_revision && committed) {
+      db = structuredClone(committed);
+      db.dailyFund = result.dailyFund;
+      revision = result.revision;
+      committed = structuredClone(db);
+    } else {
+      await refreshAdminBeforeDailyV2();
+    }
+    await refreshFund();
   } catch (x) {
-    alert('تعذر تأكيد التعديل؛ حدّث الرصيد للتحقق: ' + x.message);
+    if (saved) alert('تم الحفظ بنجاح؛ تعذر تحديث العرض فقط. حدّث الصفحة ولا تعيد التسجيل.');
+    else alert('تعذر تأكيد التعديل؛ حدّث الرصيد للتحقق. إعادة نفس المبلغ تستخدم رقم العملية نفسه: ' + x.message);
   } finally {
+    delete form.dataset.sending;
     busy(false);
   }
 }
