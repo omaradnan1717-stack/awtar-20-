@@ -636,7 +636,7 @@ function partnerReportImage(rows,total,period){
  const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=380+Math.max(1,rows.length)*88;
  const ctx=canvas.getContext('2d');if(!ctx)throw Error('تعذر تجهيز الصورة');
  const w=canvas.width,h=canvas.height;
- const text=(str,x,y,font,color,max=1160,dir='rtl')=>{ctx.direction=dir;ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=font+' Arial, sans-serif';ctx.fillStyle=color;ctx.fillText(String(str),x,y,max);};
+ const text=(str,x,y,font,color,max=1160,dir='rtl')=>{ctx.direction=dir;ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=font+(dir==='rtl'?' "Noto Sans Arabic", "Geeza Pro", Tahoma, Arial, sans-serif':' Arial, sans-serif');ctx.fillStyle=color;ctx.fillText(String(str),x,y,max);};
  ctx.fillStyle='#f5f8f7';ctx.fillRect(0,0,w,h);ctx.fillStyle='#102a2b';ctx.fillRect(0,0,w,148);
  text('مطعم وكافيه أوتار',640,41,'bold 36px','#ffffff');text('خلاصة حسابات الشركاء',640,92,'bold 44px','#ffffff');
  text('الفترة: '+period,640,177,'30px','#203134');
@@ -651,7 +651,7 @@ function partnerReportImage(rows,total,period){
 function partnerReportPNG(rows,total,period){
  const base=partnerReportImage(rows,total,period);
  const canvas=document.createElement('canvas');canvas.width=base.width;canvas.height=base.height+66;const ctx=canvas.getContext('2d');ctx.fillStyle='#f5f8f7';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0);
- ctx.textAlign='center';ctx.textBaseline='middle';ctx.direction='rtl';ctx.font='29px Arial, sans-serif';ctx.fillStyle='#526763';ctx.fillText('د.ع — مبالغ السفري والسحب النقدي قبل التسديدات، دون المبالغ الأخرى',640,canvas.height-32,1180);
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.direction='rtl';ctx.font='29px "Noto Sans Arabic", "Geeza Pro", Tahoma, Arial, sans-serif';ctx.fillStyle='#526763';ctx.fillText('المبالغ بالدينار العراقي قبل التسديدات، ولا تشمل المبالغ الأخرى',640,canvas.height-32,1180);
  return canvas.toDataURL('image/png');
 }
 function partnerShareFallback(data,filename){
