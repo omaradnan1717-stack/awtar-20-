@@ -621,13 +621,58 @@ function partnerTotals(p,month){
  }
  totals.total=totals.safri+totals.cash;return totals;
 }
-function partnerSummary(ps){
+function partnerReportData(ps){
  const rows=ps.map(p=>({name:p.name,...partnerTotals(p,partnerSummaryMonth)}));
  const total=rows.reduce((a,r)=>({safri:a.safri+r.safri,cash:a.cash+r.cash,total:a.total+r.total}),{safri:0,cash:0,total:0});
+ return {rows,total};
+}
+function partnerSummary(ps){
+ const {rows,total}=partnerReportData(ps);
  const cells=r=>`<td>${fmt(r.safri)}</td><td>${fmt(r.cash)}</td><td><strong>${fmt(r.total)}</strong></td>`;
- return `<section class="panel" id="partnerSummary"><h2>الخلاصة الموحدة للشركاء</h2><div class="topline no-print" style="margin-bottom:12px"><div style="flex:1;min-width:140px"><label for="partnerSummaryMonth">تصفية الخلاصة بالشهر</label><input type="month" id="partnerSummaryMonth" value="${esc(partnerSummaryMonth)}" max="${today().slice(0,7)}" onchange="partnerSummaryMonthChanged(this.value)"></div><button type="button" class="light" onclick="partnerSummaryMonthChanged('')">كل الفترات</button></div><p class="muted">الفترة: ${partnerSummaryMonth?esc(partnerSummaryMonth):'كل الفترات'} | إجمالي السفري والسحب النقدي قبل التسديدات، ولا يشمل المبالغ الأخرى.</p><div class="cards">${stat('مجموع السفري',total.safri)}${stat('مجموع النقد',total.cash)}${stat('المجموع الكلي للشركاء',total.total)}</div><div class="scroll" style="margin-top:12px"><table style="min-width:0"><thead><tr><th scope="col">الشريك</th><th scope="col">السفري</th><th scope="col">النقد</th><th scope="col">المجموع</th></tr></thead><tbody>${rows.map(r=>`<tr><th scope="row" style="background:white">${esc(r.name)}</th>${cells(r)}</tr>`).join('')||'<tr><td colspan="4">لا توجد حسابات شركاء.</td></tr>'}</tbody><tfoot><tr style="background:#eef4f2;font-weight:bold"><th scope="row">الإجمالي</th>${cells(total)}</tr></tfoot></table></div></section>`;
+ return `<section class="panel" id="partnerSummary"><h2>الخلاصة الموحدة للشركاء</h2><div class="topline no-print" style="margin-bottom:12px"><div style="flex:1;min-width:140px"><label for="partnerSummaryMonth">تصفية الخلاصة بالشهر</label><input type="month" id="partnerSummaryMonth" value="${esc(partnerSummaryMonth)}" max="${today().slice(0,7)}" onchange="partnerSummaryMonthChanged(this.value)"></div><button type="button" class="light" onclick="partnerSummaryMonthChanged('')">كل الفترات</button><button type="button" onclick="partnerSummaryShare()">📤 إرسال الخلاصة كصورة</button></div><p class="muted">الفترة: ${partnerSummaryMonth?esc(partnerSummaryMonth):'كل الفترات'} | إجمالي السفري والسحب النقدي قبل التسديدات، ولا يشمل المبالغ الأخرى.</p><div class="cards">${stat('مجموع السفري',total.safri)}${stat('مجموع النقد',total.cash)}${stat('المجموع الكلي للشركاء',total.total)}</div><div class="scroll" style="margin-top:12px"><table style="min-width:0"><thead><tr><th scope="col">الشريك</th><th scope="col">السفري</th><th scope="col">النقد</th><th scope="col">المجموع</th></tr></thead><tbody>${rows.map(r=>`<tr><th scope="row" style="background:white">${esc(r.name)}</th>${cells(r)}</tr>`).join('')||'<tr><td colspan="4">لا توجد حسابات شركاء.</td></tr>'}</tbody><tfoot><tr style="background:#eef4f2;font-weight:bold"><th scope="row">الإجمالي</th>${cells(total)}</tr></tfoot></table></div></section>`;
 }
 window.partnerSummaryMonthChanged=value=>{if(value&&!/^\d{4}-\d{2}$/.test(value))return;partnerSummaryMonth=value;render();};
+function partnerReportImage(rows,total,period){
+ const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=380+Math.max(1,rows.length)*88;
+ const ctx=canvas.getContext('2d');if(!ctx)throw Error('تعذر تجهيز الصورة');
+ const w=canvas.width,h=canvas.height;
+ const text=(str,x,y,font,color,max=1160,dir='rtl')=>{ctx.direction=dir;ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=font+' Arial, sans-serif';ctx.fillStyle=color;ctx.fillText(String(str),x,y,max);};
+ ctx.fillStyle='#f5f8f7';ctx.fillRect(0,0,w,h);ctx.fillStyle='#102a2b';ctx.fillRect(0,0,w,148);
+ text('مطعم وكافيه أوتار',640,41,'bold 36px','#ffffff');text('خلاصة حسابات الشركاء',640,92,'bold 44px','#ffffff');
+ text('الفترة: '+period,640,177,'30px','#203134');
+ const xs=[1080,800,510,210],widths=[280,255,255,300],head=['الشريك','السفري','النقد','المجموع'];
+ ctx.fillStyle='#17685c';ctx.fillRect(34,214,1212,64);head.forEach((v,i)=>text(v,xs[i],246,'bold 32px','#ffffff',widths[i]));
+ const num=n=>Number(n||0).toLocaleString('en-US');
+ const drawRow=(r,y,emphasis=false)=>{ctx.fillStyle=emphasis?'#dce9e6':((y-278)/88%2===0?'#ffffff':'#eef4f2');ctx.fillRect(34,y,1212,88);text(r.name,xs[0],y+44,'bold 32px','#203134',widths[0],/[\u0600-\u06ff]/.test(r.name)?'rtl':'ltr');[r.safri,r.cash,r.total].forEach((v,i)=>text(num(v),xs[i+1],y+44,emphasis||i===2?'bold 34px':'32px','#203134',widths[i+1],'ltr'));};
+ const visible=rows.length?rows:[{name:'لا توجد حسابات',safri:0,cash:0,total:0}];visible.forEach((r,i)=>drawRow(r,278+i*88));drawRow({name:'الإجمالي',...total},278+visible.length*88,true);
+ // Keep an explicit note separate from the total row.
+ return canvas;
+}
+function partnerReportPNG(rows,total,period){
+ const base=partnerReportImage(rows,total,period);
+ const canvas=document.createElement('canvas');canvas.width=base.width;canvas.height=base.height+66;const ctx=canvas.getContext('2d');ctx.fillStyle='#f5f8f7';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0);
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.direction='rtl';ctx.font='29px Arial, sans-serif';ctx.fillStyle='#526763';ctx.fillText('د.ع — مبالغ السفري والسحب النقدي قبل التسديدات، دون المبالغ الأخرى',640,canvas.height-32,1180);
+ return canvas.toDataURL('image/png');
+}
+function partnerShareFallback(data,filename){
+ const dialog=document.createElement('dialog');dialog.style.cssText='max-width:94vw;width:520px;border:0;border-radius:14px;padding:16px;color:#203134';
+ const title=document.createElement('h3');title.textContent='خلاصة الشركاء — احفظ الصورة وأرسلها عبر واتساب';
+ const img=document.createElement('img');img.src=data;img.alt='خلاصة الشركاء';img.style.cssText='display:block;width:100%;height:auto;max-height:65vh;object-fit:contain';
+ const actions=document.createElement('div');actions.className='actions';const dl=document.createElement('a');dl.className='btn';dl.href=data;dl.download=filename;dl.textContent='حفظ الصورة';const close=document.createElement('button');close.type='button';close.className='light';close.textContent='إغلاق';close.onclick=()=>dialog.close();actions.append(dl,close);dialog.append(title,img,actions);dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
+}
+window.partnerSummaryShare=async()=>{
+ if(profile?.role!=='admin'||tab!=='partners')return;
+ try{
+  const ps=db.parties.filter(partner).slice().sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+  const {rows,total}=partnerReportData(ps),period=partnerSummaryMonth||'كل الفترات';
+  const filename='خلاصة-الشركاء-'+(partnerSummaryMonth||'كل-الفترات')+'.png',data=partnerReportPNG(rows,total,period);
+  const raw=atob(data.split(',')[1]),bytes=Uint8Array.from(raw,x=>x.charCodeAt(0)),file=new File([bytes],filename,{type:'image/png'});
+  if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){
+   try{await navigator.share({files:[file]});return;}catch(e){if(e.name==='AbortError')return;}
+  }
+  partnerShareFallback(data,filename);
+ }catch(e){alert('تعذر تجهيز الخلاصة كصورة: '+e.message);}
+};
 function accountsPage(isPartner){const ps=db.parties.filter(isPartner?partner:customerLedger).slice().sort((a,b)=>a.name.localeCompare(b.name,'ar'));
  const p=currentAccount();if(p)return detail(p,isPartner);
  const existing=isPartner?[]:db.parties.filter(p=>customer(p)&&!customerLedger(p)).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
