@@ -184,7 +184,7 @@ function cashierPage() {
     custody.master+=Number(row.master)||0;
     if(row.custody==='omar'||row.custody==='imad')custody[row.custody]+=row.total-row.master-(row.opening||0);
   }
-  const custodySummary=admin?`<section class="panel" id="awtarCashierCustody"><div class="topline"><h2>عهدة الكاشير الشهرية</h2><label>الشهر <input type="month" value="${esc(period)}" onchange="filterMonth=this.value;cashierPage()"></label></div><div class="cards">${stat('تسليمات الكاشير لعمر قبل التحويل',custody.omar)}${stat('تسليمات الكاشير لعماد قبل التحويل',custody.imad)}${stat('ماستر بعهدة عمر',custody.master)}</div></section>`:'';
+  const custodySummary=admin?`<section class="panel" id="awtarCashierCustody"><div class="topline"><h2>عهدة الكاشير الشهرية</h2><label>الشهر <input type="month" value="${esc(period)}" onchange="filterMonth=this.value;cashierPage()"></label></div><div class="cards">${stat('تسليمات الكاشير لعمر قبل التحويل',custody.omar)}${!cashierOmarOnly(period+'-01')?stat('تسليمات الكاشير لعماد قبل التحويل',custody.imad):(custody.imad?stat('تسليمات نقدية خارج عهدتك',custody.imad):'')}${stat('ماستر بعهدة عمر',custody.master)}</div></section>`:'';
   app.innerHTML = `<section class="panel"><h2>مطابقة الكاشير</h2><p>اختر كاشير المبيعات للمطابقة المعتادة، أو كاشير عمال فقط لتسجيل المبيعات الآجلة دون حركة نقدية. أضف فواتير كل عامل في برنامج الرواتب يدوياً، ولا تسجلها مصروفاً هنا.</p><form id="cashierForm"><div><label>نوع الكاشير</label><select name="matchKind"><option value="sales">كاشير المبيعات</option><option value="workers">كاشير عمال فقط — مبيعات آجلة</option></select></div><div><label>اسم الكاشير</label><input name="cashier" value="${admin?'':esc(profile.name)}" ${admin?'':'readonly'} maxlength="100" required list="cashierNames"><datalist id="cashierNames">${[...new Set(rows.map(r=>r.cashier))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div><div><label>التاريخ</label><input name="date" type="date" value="${admin?monthDate(period):today()}" required></div><div><label>الشفت / رقم الوجبة</label><input name="shift" value="1" maxlength="50" required></div><div><label>المبيعات الكلية (د.ع)</label><input name="total" type="number" min="1" step="1" required></div><div><label for="cashierMaster">الماستر (د.ع)</label><input id="cashierMaster" name="master" type="number" min="0" step="1" value="0" aria-describedby="cashierMasterCustody" required><small id="cashierMasterCustody" class="muted">بعهدة عمر تلقائياً</small></div><div><label>دخول الكاشير (د.ع)</label><input name="opening" type="number" min="0" step="1" value="0" required></div><div><label>الصافي النقدي</label><output id="cashierNet" style="display:block;padding:11px;font-weight:bold">—</output></div><div id="cashierCustody"><label for="cashierHolder">صافي النقدي بعهدة من؟</label><select id="cashierHolder" name="holder"><option value="">اختر مستلم النقد</option><option value="omar">بعهدة عمر</option><option value="imad">بعهدة عماد</option></select></div><button type="submit">حفظ وترحيل المطابقة</button></form><p id="cashierStatus" role="status"></p></section>${custodySummary}<section class="panel" ${admin?'':'hidden'}><h2>المطابقات المستقلة</h2><div class="scroll"><table><thead><tr><th>التاريخ</th><th>الكاشير</th><th>الشفت</th><th>الكلي</th><th>دخول الكاشير</th><th>فواتير العمال</th><th>صافي النقدي</th><th>ماستر — عهدة عمر</th><th>عهدة النقد</th><th>إجراء</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${datefmt(r.date)}</td><td>${esc(r.cashier)}</td><td>${esc(r.shift)}${r.kind==='workers'?'<br>كاشير عمال':''}</td><td>${fmt(r.total)}</td><td>${fmt(r.opening||0)}</td><td>${fmt(r.workerInvoices||0)}</td><td>${fmt(r.total-r.master-(r.opening||0)-(r.workerInvoices||0))}</td><td>${fmt(r.master)}</td><td>${r.custody==='omar'?'بعهدة عمر':r.custody==='imad'?'بعهدة عماد':'—'}</td><td><button class="danger" onclick="deleteCashierMatch('${esc(r.id)}')">إلغاء المطابقة</button></td></tr>`).join('')||'<tr><td colspan="10">لا توجد مطابقات</td></tr>'}</tbody></table></div><p class="notice">كل كاشير مستقل. عند وجود أكثر من وجبة لنفس الكاشير في اليوم، استخدم رقم شفت مختلفاً. لا تسجّل هذه المبيعات مرة ثانية يدوياً بالإيرادات. الإلغاء يحذف قيود المطابقة المرتبطة بها معاً. كاشير العمال مستقل، وتدخل فواتيره بإجمالي المبيعات فقط دون النقدي أو الماستر.</p></section>`;
   const form=document.getElementById('cashierForm');
   const masterBox=mountMasterReceipts(form);
@@ -350,11 +350,12 @@ function revenueSummary(rows, from = filterMonth + '-01', to = filterMonth + '-3
   const expenses = rows.filter(e=>e.type==='expense');
   const cashSpent=sum(expenses.filter(e=>e.method==='نقدي'));
   const masterSpent=sum(expenses.filter(e=>e.method==='ماستر كارد'));
-  return '<div class="cards">'+stat('إجمالي الإيراد النقدي',sum(cash))+stat('إيراد نقدي بعهدة عماد',imadCash)+stat('إيراد ماستر',sum(master))+
+  const historical=!cashierOmarOnly(from)||rows.some(e=>e.date<'2027-01-01');
+  return '<div class="cards">'+stat('إجمالي الإيراد النقدي',sum(cash))+(historical?stat('إيراد نقدي بعهدة عماد',imadCash):(imadCash?stat('نقد خارج عهدتك',imadCash):''))+stat('إيراد ماستر',sum(master))+
     stat('فواتير العمال — مبيعات آجلة',sum(workers))+(other.length?stat('إيرادات بطرق أخرى',sum(other)):'')+stat('إجمالي المبيعات والإيرادات — يشمل الآجل',sum(all))+
     stat('المتبقي بعد المصروفات',sum(all)-sum(expenses))+
-    stat('المصروف النقدي',cashSpent)+stat('صافي تحويل العهدة لعمر (ليس إيراداً)',netCustodyToOmar)+
-    stat('صافي النقد التشغيلي بعد تحويلات عماد (دون حركات الحسابات)',sum(cash)-imadCash-cashSpent+netCustodyToOmar)+
+    stat('المصروف النقدي',cashSpent)+(historical||netCustodyToOmar?stat('صافي تحويل العهدة لعمر (ليس إيراداً)',netCustodyToOmar):'')+
+    stat(historical?'صافي النقد التشغيلي بعد تحويلات عماد (دون حركات الحسابات)':'صافي النقد التشغيلي بعهدتك (دون حركات الحسابات)',sum(cash)-imadCash-cashSpent+netCustodyToOmar)+
     stat('مصروفات الماستر',masterSpent)+stat('المتبقي من إيراد الماستر',sum(master)-masterSpent)+'</div>'+
     '<div style="margin-top:16px"><h3>مصروفات الفترة</h3>'+expenseCards(expenses)+'</div>';
 
@@ -371,7 +372,7 @@ ledger = function(type) {
     groups.map(([title,method])=>`<section class="panel"><h2>إضافة ${title}</h2><form${method==='ماستر كارد'?' id="master-income-form"':''} onsubmit="addEntry(event,'income')">${dateField.replace(/value="[^"]*"/,`value="${today()}"`)}${moneyField}<input type="hidden" name="method" value="${method}"><div><label>التصنيف</label><select name="category">${['مبيعات المطعم','مبيعات الكافيه','توصيل','إيراد آخر'].map(c=>`<option>${c}</option>`).join('')}</select></div>${noteField}<button>حفظ ${title}</button></form></section><section class="panel"><div class="topline"><h2>سجل ${title}</h2><b>${fmt(sum(all.filter(e=>e.method===method)))}</b></div>${dailyLedgerTable(all.filter(e=>e.method===method))}</section>`).join('')+
     (workers.length?'<section class="panel"><h2>فواتير العمال — مبيعات آجلة</h2>'+dailyLedgerTable(workers)+'</section>':'')+
     (other.length?'<section class="panel"><h2>إيرادات بطرق أخرى</h2>'+dailyLedgerTable(other)+'</section>':'')+
-    '<p class="notice">المتبقي يُحسب بعد طرح المصروفات المسجّلة لنفس الفترة وبحسب طريقة الدفع. متبقي نقد الفترة يشمل تحويلات عمر وعماد لنفس الفترة، ولا يشمل الرصيد السابق أو تحويل عهدة الصرف اليومية. فواتير العمال تدخل بإجمالي المبيعات، ولا تزيد النقدي أو الماستر. إضافتها للعمال واستقطاعها من الرواتب يتم يدوياً. الماستر يدخل بإجمالي الإيرادات، ولا يدخل برصيد الصندوق النقدي. إيرادات مطابقة الكاشير تظهر تلقائياً هنا؛ لا تسجّلها مرة ثانية.</p>';
+    '<p class="notice">المتبقي يُحسب بعد طرح المصروفات المسجّلة لنفس الفترة وبحسب طريقة الدفع. متبقي نقد الفترة يشمل تحويلات العهدة الفعلية لنفس الفترة، ولا يشمل الرصيد السابق أو تحويل عهدة الصرف اليومية. فواتير العمال تدخل بإجمالي المبيعات، ولا تزيد النقدي أو الماستر. إضافتها للعمال واستقطاعها من الرواتب يتم يدوياً. الماستر يدخل بإجمالي الإيرادات، ولا يدخل برصيد الصندوق النقدي. إيرادات مطابقة الكاشير تظهر تلقائياً هنا؛ لا تسجّلها مرة ثانية.</p>';
 };
 const homeBeforeRevenueSplit=home;
 home=function(){return homeBeforeRevenueSplit()+'<section class="panel" style="margin-top:14px"><h2>تفصيل إيرادات الشهر</h2>'+revenueSummary(db.entries.filter(e=>e.date.startsWith(filterMonth)))+'</section>';};
@@ -1714,24 +1715,26 @@ window.awtarScannedData=async(file,limit)=>{
     return fold('تفاصيل تثبيت النقد والجرد',cards([stat('إجمالي الجرد المثبت',a.total),stat('القاصة وقت الجرد',a.drawer),stat('عهدة الصرف وقت الجرد',a.fund),
       stat('صافي السجل وقت الجرد',a.basis),stat('فرق الجرد (ليس إيراداً أو مصروفاً)',a.total-a.basis),
       stat('صافي تغيّر السجل بعد التثبيت',c.netChange)])+
-      '<p class="muted">تم تثبيت الجرد في '+esc(a.date)+'. لا يغيّر أي قيد أو الماستر أو عهدة عماد. الحركات النقدية المسجلة وتحويلات عماد تعدّل الرصيد، دون حركات الحسابات غير المصنّفة. راجع أي تعديل بتاريخ سابق أو حركة حساب غير مصنّفة قبل الاعتماد على الرقم كجرد جديد.</p>');
+      '<p class="muted">تم تثبيت الجرد في '+esc(a.date)+(cashierOmarOnly(filterMonth+'-01')?'. لا يغيّر الجرد أي قيد أو الماستر. الحركات النقدية المسجلة وتحويلات العهدة الفعلية تعدّل الرصيد':'. لا يغيّر أي قيد أو الماستر أو عهدة عماد. الحركات النقدية المسجلة وتحويلات عماد تعدّل الرصيد')+'، دون حركات الحسابات غير المصنّفة. راجع أي تعديل بتاريخ سابق أو حركة حساب غير مصنّفة قبل الاعتماد على الرقم كجرد جديد.</p>');
   }
   function custodyOverview(t) {
-    const transfer=t.netTransfer>=0?'صافي التحويلات الواردة من عماد':'صافي التحويلات الصادرة إلى عماد';
+    const historical=!cashierOmarOnly(filterMonth+'-01');
+    const transfer=historical?(t.netTransfer>=0?'صافي التحويلات الواردة من عماد':'صافي التحويلات الصادرة إلى عماد'):(t.netTransfer>=0?'صافي التحويلات النقدية الواردة':'صافي التحويلات النقدية الصادرة');
     return '<section class="panel awtar-overview" id="awtarRevenueCustody" aria-labelledby="awtarRevenueCustodyTitle">'+
       '<h2 id="awtarRevenueCustodyTitle">متبقي بعهدتك · '+esc(filterMonth)+'</h2>'+
       cards([stat(t.custody.anchor?'إجمالي النقد بعهدتك (حسب الجرد والحركات)':'صافي النقد المسجل',t.custody.total),
         stat('نقد القاصة خارج عهدة الصرف',t.custody.outside),stat('بعهدة المصروفات اليومية',t.custody.held),stat('متبقي الماستر',t.masterAvailable)])+
       custodyAnchorSummary(t)+
       fold('شلون انحسب المتبقي؟',
-        '<h3>النقد</h3>'+cards([stat('الإيراد النقدي خارج عهدة عماد',t.cashIn),
-          stat(transfer,Math.abs(t.netTransfer)),stat('المصروف النقدي (يُطرح)',t.cashOut)])+
+        '<h3>النقد</h3>'+cards([stat(historical?'الإيراد النقدي خارج عهدة عماد':'الإيراد النقدي بعهدتك',t.cashIn),
+          ...(historical||t.netTransfer?[stat(transfer,Math.abs(t.netTransfer))]:[]),stat('المصروف النقدي (يُطرح)',t.cashOut)])+
         '<p class="muted">صافي التحويلات هو الفرق بين الوارد والصادر. تحويل العهدة يغيّر النقد فقط، مو المبيعات.</p>'+
         '<h3>الماستر</h3>'+cards([stat('إيراد الماستر',t.masterIn),stat('مصروف الماستر (يُطرح)',t.masterOut)]))+
       '<p class="muted">عهدة الصرف جزء من النقد وليست إيراداً جديداً؛ الماستر حسب قيود الشهر المختار، مو رصيد البنك.</p></section>';
   }
   function overview(rows, mode, summary=totals(rows)) {
     const {sales,carried,other,expenses,imadCash,netTransfer,available}=summary;
+    const historical=!cashierOmarOnly(filterMonth+'-01');
     const cash=stat(summary.custody.anchor?'إجمالي النقد بعهدتك (حسب الجرد والحركات)':'صافي النقد المسجل',summary.custody.total);
     const primary=mode==='home'?[stat('مبيعات الفترة',sum(sales)),stat('مصروفات الفترة',sum(expenses)),cash,
        stat('نقد القاصة خارج عهدة الصرف',summary.custody.outside),stat('بعهدة المصروفات اليومية',summary.custody.held)]:
@@ -1744,8 +1747,8 @@ window.awtarScannedData=async(file,limit)=>{
         cards([stat('إجمالي قيود الإيرادات المسجّلة',sum(revenueRows(rows))),
           stat('مبالغ مدوّرة مسجّلة يدوياً',sum(carried)),
           stat('تسديدات وإيرادات أخرى خارج المبيعات',sum(other)),
-          stat('نقد الكاشير بعهدة عماد',imadCash),
-          stat('صافي تحويلات العهدة لعمر',netTransfer)])+
+          ...(historical?[stat('نقد الكاشير بعهدة عماد',imadCash)]:(imadCash?[stat('نقد خارج عهدتك',imadCash)]:[])),
+          ...(historical||netTransfer?[stat('صافي تحويلات العهدة لعمر',netTransfer)]:[])])+
         (mode==='home'?'<p class="muted">رصيد الجرد المعتمد مستقل عن الإيرادات، والصندوق الكلي مختلف لأنه يشمل جميع العهد والأرصدة المرحلة.</p>':'')+
         (mode==='home'?'<h3>تفصيل المصروفات</h3>'+expenseCards(expenses):''))+'</section>';
   }
