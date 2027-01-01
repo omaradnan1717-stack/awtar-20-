@@ -206,7 +206,7 @@ function cashierPage() {
     }
     holder.disabled=workers||omarOnly;
     holder.required=hasCash&&!omarOnly;
-    document.getElementById('cashierCustody').hidden=workers;
+    document.getElementById('cashierCustody').hidden=workers||omarOnly;
     masterBox.hidden=workers;masterBox.querySelectorAll('input,button').forEach(el=>el.disabled=workers);
     workerBox.hidden=!workers;workerBox.querySelectorAll('input,button').forEach(el=>el.disabled=!workers);
   };
