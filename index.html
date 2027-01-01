@@ -142,7 +142,7 @@ printParty=function(pid){
  addPartyStatementWhatsApp(pid);
 };
 
-</script><script src="config.js?v=project-link-20261116"></script><script src="secure.js?v=20261231-fast-opening1"></script><script>
+</script><script src="master-ocr.js?v=20270101-1"></script><script src="config.js?v=project-link-20261116"></script><script src="secure.js?v=20261231-fast-opening1"></script><script>
 'use strict';
 // Uses the existing revision-checked state transaction: both revenues commit together.
 const renderBeforeCashier = render;
@@ -267,14 +267,16 @@ function mountMasterReceipts(form,field="master",title="وصولات الماس�
  box.innerHTML=`<details><summary>جمع ${title}</summary><p>أضف مبلغ كل وصل؛ المجموع ينتقل تلقائياً إلى خانة ${amountLabel}. الحفظ يتم بزر ${saveLabel}.</p><label>مبلغ الوصل<input data-receipt-amount type="text" inputmode="numeric" autocomplete="off" placeholder="مثال: 15,000" dir="ltr"></label><button type="button" data-add-receipt>إضافة الوصل</button><ol data-receipt-list></ol><p data-receipt-total></p><button type="button" class="light" data-clear-receipts>مسح قائمة الوصولات</button><p data-receipt-status role="status"></p></details>`;
  master.parentElement.insertAdjacentElement('afterend',box);
  const input=box.querySelector('[data-receipt-amount]'),list=box.querySelector('[data-receipt-list]'),summary=box.querySelector('[data-receipt-total]'),status=box.querySelector('[data-receipt-status]');
- let amounts=[];
+ let amounts=[],photoKeys=[];
+ const ocr=field==='master'||(field==='amount'&&form.id==='master-income-form')?awtarMountMasterOcr(box,form,input,status,key=>photoKeys.includes(key)):null;
+ if(ocr)box.querySelector('details').open=true;
  function draw(sync){
   list.replaceChildren();
   const total=amounts.reduce((a,b)=>a+b,0);
   amounts.forEach((amount,index)=>{
    const row=document.createElement('li');row.append(document.createTextNode(fmt(amount)+' '));
    const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent='حذف';
-   remove.onclick=()=>{amounts.splice(index,1);draw(true);};row.append(remove);list.append(row);
+   remove.onclick=()=>{amounts.splice(index,1);photoKeys.splice(index,1);draw(true);};row.append(remove);list.append(row);
   });
   summary.textContent='عدد الوصولات: '+amounts.length+' — المجموع: '+fmt(total);
   master.readOnly=amounts.length>0;
@@ -282,10 +284,12 @@ function mountMasterReceipts(form,field="master",title="وصولات الماس�
  }
  function add(){
   try{
+   if(ocr&&!ocr.canAdd())throw Error('انتظر قراءة الصورة أو ألغِها أولاً.');
+   const key=ocr?.key();if(key&&photoKeys.includes(key))throw Error('هاي الصورة مضافة بالقائمة من قبل.');
    const amount=parseMasterReceipt(input.value),total=amounts.reduce((a,b)=>a+b,0)+amount;
    if(!Number.isSafeInteger(total))throw Error('مجموع الوصولات أكبر من الحد المسموح');
    if(!amounts.length && Number(master.value)>0 && !confirm('استبدال المبلغ الحالي بمجموع القائمة؟'))return;
-   amounts.push(amount);input.value='';input.setCustomValidity('');status.textContent='';draw(true);input.focus();
+   amounts.push(amount);photoKeys.push(key||null);input.value='';input.setCustomValidity('');ocr?.added();status.textContent='';draw(true);input.focus();
   }catch(e){status.textContent=e.message;}
  }
  box.querySelector('[data-add-receipt]').onclick=add;
@@ -295,9 +299,9 @@ function mountMasterReceipts(form,field="master",title="وصولات الماس�
  box.querySelector('[data-clear-receipts]').onclick=()=>{
   if(!amounts.length)return;
   if(!confirm('مسح القائمة وتصفير المبلغ؟'))return;
-  amounts=[];status.textContent='';draw(true);
+  amounts=[];photoKeys=[];ocr?.reset();status.textContent='';draw(true);
  };
- form.addEventListener('reset',()=>{amounts=[];input.setCustomValidity('');status.textContent='';setTimeout(()=>draw(false),0);});
+ form.addEventListener('reset',()=>{amounts=[];photoKeys=[];ocr?.reset();input.setCustomValidity('');status.textContent='';setTimeout(()=>draw(false),0);});
  draw(false);
  return box;
 }
@@ -1159,7 +1163,7 @@ document.addEventListener('submit',event=>{
 document.addEventListener('click',e=>{if(e.target instanceof HTMLInputElement&&e.target.type==='file')beforeSelection.set(e.target,[...e.target.files]);},true);
 document.addEventListener('change',async event=>{
  const input=event.target;
- if(!(input instanceof HTMLInputElement)||input.type!=='file'||scannedInputs.has(input))return;
+ if(!(input instanceof HTMLInputElement)||input.type!=='file'||input.hasAttribute('data-master-ocr')||scannedInputs.has(input))return;
  const files=[...input.files],images=files.filter(f=>f.type.startsWith('image/')||/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name));
  const previous=beforeSelection.get(input)||[];beforeSelection.delete(input);
  if(!images.length)return;
