@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src blob:; connect-src https://cdn.jsdelivr.net https://tessdata.projectnaptha.com blob: data:; img-src blob: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><script src="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js" integrity="sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED" crossorigin="anonymous"></script></head><body><script>
+'use strict';
+let worker=null,activeJob=null,working=false,activeLang='';
+const reply=(kind,extra={})=>parent.postMessage({kind,job:activeJob,...extra},'*');
+window.addEventListener('message',async e=>{
+ if(e.source!==parent||e.data?.kind!=='awtar-ocr-recognize'||working||!(e.data.blob instanceof Blob))return;
+ activeJob=e.data.job;working=true;
+ try{
+  if(!window.Tesseract)throw Error('OCR unavailable');
+  const lang=e.data.lang==='ara'?'ara':'eng';
+  if(worker&&activeLang!==lang){await worker.terminate();worker=null;}
+  if(!worker)worker=await Tesseract.createWorker(lang==='ara'?['ara','eng']:['eng'],1,{
+   workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
+   corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
+   cacheMethod:'none',logger:m=>reply('awtar-ocr-progress',{progress:100*m.progress,phase:m.status}),errorHandler:()=>reply('awtar-ocr-error')
+  });
+  activeLang=lang;
+  await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+  const result=await worker.recognize(e.data.blob);
+  reply('awtar-ocr-result',{text:result.data.text});
+ }catch(_){reply('awtar-ocr-error');if(worker)try{await worker.terminate();}catch(e){}worker=null;}
+ finally{working=false;activeJob=null;}
+});
+reply('awtar-ocr-ready');
+</script></body></html>
