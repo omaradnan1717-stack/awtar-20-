@@ -1723,13 +1723,13 @@ window.awtarScannedData=async(file,limit)=>{
     return '<section class="panel awtar-overview" id="awtarRevenueCustody" aria-labelledby="awtarRevenueCustodyTitle">'+
       '<h2 id="awtarRevenueCustodyTitle">متبقي بعهدتك · '+esc(filterMonth)+'</h2>'+
       cards([stat(t.custody.anchor?'إجمالي النقد بعهدتك (حسب الجرد والحركات)':'صافي النقد المسجل',t.custody.total),
-        stat('نقد القاصة خارج عهدة الصرف',t.custody.outside),stat('بعهدة المصروفات اليومية',t.custody.held),stat('متبقي الماستر',t.masterAvailable)])+
+        stat('نقد القاصة خارج عهدة الصرف',t.custody.outside),stat('بعهدة المصروفات اليومية',t.custody.held),
+        stat('إيراد الماستر',t.masterIn),stat('مصروف الماستر',t.masterOut),stat('متبقي الماستر لهذا الشهر',t.masterAvailable)])+
       custodyAnchorSummary(t)+
       fold('شلون انحسب المتبقي؟',
         '<h3>النقد</h3>'+cards([stat(historical?'الإيراد النقدي خارج عهدة عماد':'الإيراد النقدي بعهدتك',t.cashIn),
           ...(historical||t.netTransfer?[stat(transfer,Math.abs(t.netTransfer))]:[]),stat('المصروف النقدي (يُطرح)',t.cashOut)])+
-        '<p class="muted">صافي التحويلات هو الفرق بين الوارد والصادر. تحويل العهدة يغيّر النقد فقط، مو المبيعات.</p>'+
-        '<h3>الماستر</h3>'+cards([stat('إيراد الماستر',t.masterIn),stat('مصروف الماستر (يُطرح)',t.masterOut)]))+
+        '<p class="muted">صافي التحويلات هو الفرق بين الوارد والصادر. تحويل العهدة يغيّر النقد فقط، مو المبيعات. متبقي الماستر لهذا الشهر = إيراد الماستر ناقص مصروف الماستر.</p>')+
       '<p class="muted">عهدة الصرف جزء من النقد وليست إيراداً جديداً؛ الماستر حسب قيود الشهر المختار، مو رصيد البنك.</p></section>';
   }
   function overview(rows, mode, summary=totals(rows)) {
@@ -1737,11 +1737,12 @@ window.awtarScannedData=async(file,limit)=>{
     const historical=!cashierOmarOnly(filterMonth+'-01');
     const cash=stat(summary.custody.anchor?'إجمالي النقد بعهدتك (حسب الجرد والحركات)':'صافي النقد المسجل',summary.custody.total);
     const primary=mode==='home'?[stat('مبيعات الفترة',sum(sales)),stat('مصروفات الفترة',sum(expenses)),cash,
-       stat('نقد القاصة خارج عهدة الصرف',summary.custody.outside),stat('بعهدة المصروفات اليومية',summary.custody.held)]:
+       stat('نقد القاصة خارج عهدة الصرف',summary.custody.outside),stat('بعهدة المصروفات اليومية',summary.custody.held),
+       stat('إيراد الماستر',summary.masterIn),stat('مصروف الماستر',summary.masterOut),stat('متبقي الماستر لهذا الشهر',summary.masterAvailable)]:
       [stat('مبيعات الفترة',sum(sales)),stat('مبيعات نقدية',sum(sales.filter(e=>e.method==='نقدي'))),
        stat('مبيعات ماستر',sum(sales.filter(e=>e.method==='ماستر كارد')))];
     return '<section class="panel awtar-overview"><h2>'+(mode==='home'?'ملخص الشهر':'ملخص المبيعات')+' · '+esc(filterMonth)+'</h2>'+cards(primary)+
-      '<p class="muted">مبيعات الفترة تشمل الآجل المسجّل كمبيعات، ولا تشمل المدوّر أو تسديد الديون أو تحويلات العهدة.</p>'+
+      '<p class="muted">مبيعات الفترة تشمل الآجل المسجّل كمبيعات، ولا تشمل المدوّر أو تسديد الديون أو تحويلات العهدة.'+(mode==='home'?' أرقام الماستر تخص الشهر المختار، والرصيد المرحّل يظهر في الأرصدة المرحلة والصندوق.':'')+'</p>'+
       (mode==='home'?custodyAnchorSummary(summary):'')+
       fold(mode==='home'?'عرض التفاصيل':'عرض تفاصيل الإيرادات',
         cards([stat('إجمالي قيود الإيرادات المسجّلة',sum(revenueRows(rows))),
