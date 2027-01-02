@@ -10,27 +10,49 @@ function awtarOcrAmount(token){
  const n=Number(s.replace(/,/g,''));
  return Number.isSafeInteger(n)&&n>0&&n<=1000000000?n:null;
 }
-function awtarMasterCandidates(raw){
+// Parse the entire amount field before validating it. Never drop an invalid/zero span
+// and never use a secondary charge as the total when the labelled amount is unclear.
+function awtarMasterRead(raw){
  const text=awtarOcrDigits(raw),lines=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
- const monetary=/(?:\b(?:amount|total|grand\s*total|paid|purchase)\b|المبلغ|مبلغ|الإجمالي|الاجمالي|المجموع|القيمة|قيمة)/i;
- const currency=/(?:\bIQD\b|د\s*\.?\s*ع|دينار)/i;
- const ignore=/(?:\b(?:card|pan|rrn|ref(?:erence)?|terminal|merchant|auth|approval|trace|stan|date|time|invoice|receipt\s*(?:no|number)|fee|tax|tip|discount|balance|change|sub[\s-]*total)\b|بطاقة|مرجع|تاريخ|وقت|رقم|عمولة|ضريبة|خصم|رصيد|باقي)/i;
- let strong=[],weak=[];
- function tokens(line){
-  if(/[*•×]|\d\s*[\/:-]\s*\d|[−-]\s*\d/.test(line))return [];
-  return (line.match(/\d[\d,٬.٫]*/g)||[]).map(t=>({raw:t,n:awtarOcrAmount(t)})).filter(x=>x.n!==null);
- }
+ const monetary=/(?:\b(?:amount|total|grand\s*total|paid|purchase)\b|المبلغ|مبلغ|الإجمالي|الاجمالي|إجمالي|اجمالي|المجموع|القيمة|قيمة)/i;
+ const currency=/(?:\bIQD\b|د\s*\.?\s*ع(?:\s*\.)?|دينار(?:\s+عراقي)?)/i;
+ const ignore=/(?:\b(?:card|pan|rrn|ref(?:erence)?|terminal|merchant|auth|approval|trace|stan|date|time|invoice\s*(?:no|number)|receipt\s*(?:no|number)|transaction\s*(?:id|no|number)|fee|tax|vat|gst|tip|discount|balance|change|cashback|commission|charge|sub[\s-]*total)\b|بطاقة|مرجع|تاريخ|وقت|رقم|عمولة|ضريب[ةه]|خصم|رصيد|باقي|رسوم|القيمة\s+المضافة|المجموع\s+الفرعي)/i;
+ const ignored=i=>ignore.test(lines[i]||'') || (i>0&&ignore.test(lines[i-1])&&!/\d/.test(lines[i-1])&&!monetary.test(lines[i]));
+ const strip=line=>line
+  .replace(/(?:\b(?:grand\s*total|total|amount|paid|purchase|sale|transaction|net)\b|المبلغ|مبلغ|الإجمالي|الاجمالي|إجمالي|اجمالي|المجموع|القيمة|قيمة)/gi,' ')
+  .replace(/(?:\bIQD\b|د\s*\.?\s*ع(?:\s*\.)?|دينار(?:\s+عراقي)?)/gi,' ')
+  .trim().replace(/^[\s:=]+|[\s:=]+$/g,'').trim();
+ const result=(values=[],blocked=false)=>({values:[...new Set(values)].slice(0,8),blocked});
+ const explicit=[];
  for(let i=0;i<lines.length;i++){
-  const line=lines[i];if(ignore.test(line))continue;
-  const found=tokens(line);
-  if((monetary.test(line)||currency.test(line))&&found.length===1)strong.push(found[0].n);
-  else if(monetary.test(line)&&!found.length&&i+1<lines.length&&!ignore.test(lines[i+1])){
-   const next=lines[i+1],nums=tokens(next);
-   if(nums.length===1&&(/^[\d,.٬٫\s]+$/.test(next)||currency.test(next)))strong.push(nums[0].n);
-  }else if(/^[\d,.٬٫\s]+$/.test(line)&&found.length===1&&lines.length===1)weak.push(found[0].n);
+  if(ignored(i)||!monetary.test(lines[i]))continue;
+  let value=strip(lines[i]);
+  if(!value){
+   if(i+1>=lines.length||ignored(i+1))return result([],true);
+   value=strip(lines[i+1]);
+  }
+  const n=awtarOcrAmount(value);
+  if(n===null)return result([],true);
+  explicit.push(n);
  }
- return [...new Set(strong.length?strong:weak)].slice(0,8);
+ if(explicit.length)return result(explicit);
+ // With no confirmed total, an ignored charge/card amount makes a standalone currency line unsafe.
+ if(lines.some((line,i)=>ignored(i)&&(monetary.test(line)||currency.test(line))))return result([],true);
+ const secondary=[];
+ for(let i=0;i<lines.length;i++){
+  if(ignored(i)||!currency.test(lines[i]))continue;
+  const n=awtarOcrAmount(strip(lines[i]));
+  if(n===null)return result([],true);
+  secondary.push(n);
+ }
+ if(secondary.length)return result(secondary);
+ if(lines.length===1&&/^[\d,.٬٫\s]+$/.test(lines[0])){
+  const n=awtarOcrAmount(lines[0]);
+  return n===null?result([],true):result([n]);
+ }
+ return result();
 }
+function awtarMasterCandidates(raw){return awtarMasterRead(raw).values;}
 let awtarOcrFrame=null,awtarOcrIdle=0;
 function awtarStopOcrFrame(){clearTimeout(awtarOcrIdle);awtarOcrFrame?.remove();awtarOcrFrame=null;}
 function awtarReadMasterPhoto(blob,onProgress,signal,lang='eng'){
@@ -115,15 +137,16 @@ function awtarMountMasterOcr(box,form,input,status,isDuplicate){
    const signal=state.controller.signal;
    const text=await awtarReadMasterPhoto(blob,progress,signal,'eng');
    if(token!==serial||!box.isConnected)return;
-   let values=awtarMasterCandidates(text);
-   if(!values.length&&!input.value.trim()){
+   let reading=awtarMasterRead(text);
+   if(!reading.values.length&&!reading.blocked&&!input.value.trim()){
     message.textContent='أجرب قراءة النص العربي…';
     const arabic=await awtarReadMasterPhoto(blob,progress,signal,'ara');
-    if(token!==serial||!box.isConnected)return;values=awtarMasterCandidates(arabic);
+    if(token!==serial||!box.isConnected)return;reading=awtarMasterRead(arabic);
    }
+   const values=reading.values;
    if(values.length===1&&!input.value.trim()){input.value=String(values[0]);input.setCustomValidity('اضغط إضافة الوصل أولاً');}
    values.forEach(n=>{const b=document.createElement('button');b.type='button';b.className='light';b.textContent=fmt(n);b.onclick=()=>{input.value=String(n);input.setCustomValidity('اضغط إضافة الوصل أولاً');input.focus();};choices.append(b);});
-   message.textContent=values.length===1?'هذا المبلغ المقترح. راجعه بالصورة قبل الإضافة.':values.length?'أكثر من مبلغ مقترح؛ اختَر المبلغ الصحيح أو اكتبه.':'ما تحدد المبلغ بوضوح؛ اكتبه من الصورة.';
+   message.textContent=reading.blocked?'المبلغ غير واضح بالكامل؛ اكتبه من الصورة حتى ما ينضاف رقم ناقص.':values.length===1?'هذا المبلغ المقترح. راجعه بالصورة قبل الإضافة.':values.length?'أكثر من مبلغ مقترح؛ اختَر المبلغ الصحيح أو اكتبه.':'ما تحدد المبلغ بوضوح؛ اكتبه من الصورة.';
   }catch(e){if(token===serial&&box.isConnected)message.textContent=e.message||'تعذرت القراءة. اكتب المبلغ يدوياً.';}
   finally{if(token===serial)busy=false;}
  }
